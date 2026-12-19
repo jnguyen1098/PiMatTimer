@@ -4,7 +4,10 @@ hardware and from csTimer for the software.
 
 
 ### Example solves and feature presentation video 
-[![Example Solves and Feature Presentation](https://i.imgur.com/VXLWDD7.png)](https://www.youtube.com/watch?v=ox_MspGBqCA)
+
+https://github.com/mrusse/PiMatTimer/assets/38119333/925fb308-b0aa-4879-975b-7e0f8bc66490
+
+[View video on YouTube](https://www.youtube.com/watch?v=ox_MspGBqCA)
 
 # Hardware
 This timer is made to integrate with a 3d printed case I designed. The case integrates a 3.5 inch touch screen, a 10000mah battery, and two buttons to start and stop the timer stackmat style. The buttons connect to GPIO19 and GPIO26 (physical pins 35 and 37).
@@ -13,7 +16,24 @@ This timer is made to integrate with a 3d printed case I designed. The case inte
 
 [View the design on Printables to learn more](https://www.printables.com/model/240596-pimat-rubiks-cube-timer)
 
-# Installation
+# Installation (Automatic)
+
+This is an experimental method that assumes the Pi you're using is a throwaway device meant to act solely as the timer. The device used to make this script is a 4GB Pi 4 with SSH + WiFi pre-configured before install but with no LCD drivers.
+
+- Make sure when you enable `ssh`, that the username is `pi` and not the name it suggests
+  - The timer code assumes this username and will not work otherwise
+  - The screen will stay white and you will have to `ssh` into it using the credentials you specify when burning the device: the LCD drivers being installed is included in the script
+- If you plan on doing this process multiple times, it is recommended that you download the `img`/`xz` and have it on you in case it tries to re-download it another time
+- If the `curl` command doesn't work, try to `wget` it and then run `bash install.sh`
+
+To start, `ssh` into your Pi and run:
+
+```bash
+bash <(curl -sSL https://github.com/mrusse/PiMatTimer/raw/main/install.sh)
+```
+
+# Installation (Manual)
+
 Make sure your username on the Raspberry Pi is `pi` and that you clone this repo in the `$HOME` directory (e.g., `/home/pi`). The script assumes these paths. Run `cd ~` if you are unsure if you're in the home directory.
 
 When cloning this repo to your pi make sure to also clone the submodules ([access denied (publickey) error?](#access-denied)):
