@@ -80,6 +80,12 @@ A Linux virtual machine on the development computer separately recorded a 346.9 
 
 Run `py manage.py latency` for fresh results. The Pi uses an empty temporary history on the release drive. The project keeps the full elapsed time for its regression limits. The report identifies the backing filesystem and pairs each measured stop with its storage waits. Compare runs with similar storage, profile, power and load.
 
+### A slow stop during release verification
+
+The release check for `edfdfa4` on the spare Pi 4 caught an intermittent delay on the SD card. Of 30 stops on ext4, the median was 23.62 ms, the 95th percentile was 292.14 ms and the slowest was 1,556.18 ms. The slowest stop spent 1,544.10 ms inside the two storage syncs. Time outside those calls stayed below 23 ms across all stops. All 23 reference frames matched. The latency check rejected the release before selection changed.
+
+The same candidate and card then passed three idle batches of 30 stops, with maxima of 31.53, 31.74 and 31.56 ms. The board reported no throttling or undervoltage since boot. The inspected kernel log showed no SD I/O error. This establishes a storage wait on the spare Pi. It does not establish what triggered it, whether the card is faulty or what slowed the original dismantled build. Retain both the slow and fast results when comparing future changes.
+
 ## Physical comparison
 
 Use the same Pi, storage, software, power supply and scripted input for each panel. Record panel ID, driver, SPI clock, framebuffer path and firmware flags. Film the input and pixels together, with frame rate recorded. Compare time to the first changed pixel and completed update across repeated trials, in both directions. Include an HDMI reference if available. A faster diagram or a higher desktop refresh rate alone does not identify the old Pi 4 panel bottleneck.
