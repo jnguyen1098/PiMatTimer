@@ -43,6 +43,19 @@ To launch manually from the Pi's desktop, run this in the checkout.
 
 Exit the old app first. Back up the old checkout, especially `solves/`, `resources/settings.txt` and the scramble text files. Older versions changed files tracked by Git during normal use. Keep that checkout intact as a rollback and install this fork into a separate checkout. Copy the solve files and settings into their matching locations before launch. Select the new desktop entry when prompted. A fresh clone starts at the beginning of the bundled scramble reserves. To continue an existing reserve, copy the old scramble text files along with their settings.
 
+## Work on the timer
+
+Start with [the agent guide](AGENTS.md), [the architecture](docs/architecture.md), [the decisions](docs/decisions.md) and [the test setup](docs/ci.md). Use Python 3.13 and the [pinned development tools](requirements-dev.txt) for full verification. On Windows, use `py`. On Linux, substitute `python3`.
+
+| Command | Result |
+| --- | --- |
+| `py manage.py doctor` | Check the current environment, historical reference and scrambler. Add `pi` for the spare board and deployment drift. |
+| `py manage.py prepare` | Install the matching headless Chromium browser for this user. |
+| `py manage.py check` | Run quick tests with disposable data. |
+| `py manage.py verify changes` | Test the same unpublished files on the computer and spare Pi. Read `previews/verification.json` and open `previews/index.html`. |
+| `python3 manage.py ci` | Run every check on a Linux machine with a virtual display and Chromium. No Pi required. |
+| `py manage.py latency` | Collect 30 real-clock samples per transition. Compare earlier rows in `previews/performance.jsonl` for the same [board profile](hardware/profiles.json). |
+
 ## Preview the mini screen before deployment
 
 Use the headless Pi setup below for a live view of the actual Tk window without an attached LCD. Both commands run from the development checkout. These examples use `py` on Windows and `python3` on Linux.
@@ -53,6 +66,8 @@ Use the headless Pi setup below for a live view of the actual Tk window without 
 | `py manage.py preview` | Open `previews/index.html` on the computer. This runs a repeatable walkthrough and returns a nonzero exit code if any frame fails. A successful rerun preserves the preceding `previews/last-failure.html`. |
 
 The live page shows the unscaled 480×320 framebuffer when space permits. Narrow screens scale it down and map taps back to the original coordinates. **Save PNG** downloads the latest source frame. **Record clip** records just the display in a compatible browser such as Chromium. Stop recording and use **Download clip** to keep the WebM. **Reset demo** discards the temporary history. **End preview**, the simulated Exit button or Ctrl+C closes the preview.
+
+To reproduce a bug, run `py manage.py record` before resetting or ending the live preview. Run `py manage.py replay recording` to replay its inputs and scrambles. The built-in `py manage.py replay inspection` and `py manage.py replay minute` scenarios also check expected readouts. Open `previews/replay.html` and inspect `previews/events.jsonl` for the sequence of changes. See [scenario examples](docs/architecture.md#reproduce-an-interaction).
 
 Each invocation sends an explicit list of source files, original GIF artwork and reserve scrambles from your working copy, including local edits, over SSH. The Pi runs that snapshot on a temporary Xvfb display with the active release's Python environment, Pillow with XCB support and gpiozero mock pins. The short identifier is a fingerprint of the uploaded files. Restart the preview to pick up edits. The real solve directory, physical pins, export service, screen sleep and shutdown controls are isolated. No service is installed.
 
@@ -81,7 +96,7 @@ The computer defaults to the local account name on `pimat4.local`. Supply a dest
 | `py manage.py pi deploy` | Fetch the fork's `main`, prepare a separate release and activate it after checks pass |
 | `py manage.py pi rollback` | Retest the previous local release and swap it back in, without a fetch |
 
-Append the same optional SSH destination and address to these commands. Omit `pi` to run directly on the device. Each release has its own shallow Git checkout and Python environment. The update only changes the release selection after the candidate passes. The management checkout itself stays on its existing revision. Update that checkout separately with a clean fast-forward when management commands change. The Pi checks out the fork's committed code, so publish local changes first.
+Append the same optional SSH destination and address to these commands. Omit `pi` to run directly on the device. Each release has its own shallow Git checkout and Python environment. After verification the release manager selects the candidate and runs a disposable solve. If this smoke test fails it restores the previous selection. The management checkout itself stays on its existing revision. Update that checkout separately with a clean fast-forward when management commands change. The Pi checks out the fork's committed code, so publish local changes first.
 
 ## Data and compatibility
 

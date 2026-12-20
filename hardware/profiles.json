@@ -1,0 +1,36 @@
+{
+  "display": {
+    "width": 480,
+    "height": 320
+  },
+  "pins": [
+    19,
+    26
+  ],
+  "profiles": [
+    {
+      "id": "pi4",
+      "prefix": "Raspberry Pi 4 Model B",
+      "panel": null,
+      "samples": 30,
+      "p95_ms": 80,
+      "max_ms": 200
+    },
+    {
+      "id": "pi3bplus",
+      "prefix": "Raspberry Pi 3 Model B Plus",
+      "panel": "MHS (confirm controller and driver on the unit)",
+      "samples": 30,
+      "p95_ms": 100,
+      "max_ms": 200
+    },
+    {
+      "id": "virtual",
+      "prefix": "",
+      "panel": null,
+      "samples": 30,
+      "p95_ms": 120,
+      "max_ms": 200
+    }
+  ]
+}

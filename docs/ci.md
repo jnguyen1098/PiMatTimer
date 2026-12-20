@@ -1,0 +1,61 @@
+# Verifying a change
+
+Use the least expensive check that can reproduce the issue. Before publication, run the complete check for a desktop and a development Pi. For a Linux builder without a board, run the portable suite.
+
+## First setup
+
+Use a full clone of [the fork](https://github.com/jnguyen1098/PiMatTimer). Initialize its `pyTwistyScrambler` submodule at the recorded commit. The historical screen comparison also needs the Git object for `97e30a9`. A source ZIP or a one-commit clone lacks that history.
+
+The development environment uses Python 3.13, Tk, Git, Node.js and [the development requirements](../requirements-dev.txt). In a clean virtual environment install those requirements with pip. Alternatively install uv, which the management command can use to resolve the pinned environment for preparation, quality, verification and CI. The interpreter you invoke directly still supplies dependencies for `check`, `doctor` and the interactive commands. The wired Pi continues to use [the runtime requirements](../requirements.txt).
+
+Run `py manage.py prepare` once to install the Playwright Chromium headless shell for this user. Run `py manage.py doctor` to inspect the local interpreter, Git history, dependencies and submodule. Add `pi` to inspect the spare board via key-based SSH. This checks the active interpreter, source and release selection, a virtual display and simulated GPIO. Read the deployment drift fields before assuming the selected release matches the checkout. An unpublished edit is expected to differ from the release.
+
+## Local feedback
+
+| Command | When to use it |
+| --- | --- |
+| `py manage.py check` | Iterate on pure logic and fixtures. The summary counts skipped integrations. |
+| `py manage.py quality` | Check Python lint, formatting, static types and JavaScript syntax. Linux also parses the installer with Bash. |
+| `py manage.py replay minute` | Inspect a controlled minute rollover in `previews/replay.html`. See [how to record and replay](architecture.md#reproduce-an-interaction). |
+| `py manage.py latency` | Measure a real-clock run on the development Pi and append its samples to local history. |
+| `py manage.py verify changes` | Test the unpublished snapshot on the computer and the Pi. The default SSH target is `pimat4.local`. The optional host and address work like `screen`. |
+
+The lint pass covers first-party Python. Formatting and mypy apply to the management, verification and preview tools and their tests. The report lists the exact files. Legacy code retains its existing import order. Add new tooling to the checked set by default.
+
+## Portable Linux CI
+
+Use an ordinary x86-64 Linux machine with the full checkout, the pinned submodule, Python 3.13 with Tk, Node.js, Git, Bash, Xvfb, xauth, standard fonts, Pillow with XCB and the Linux shared libraries needed by Playwright Chromium. Install the pinned Python requirements in an isolated environment and prepare the browser as above. Use `python` in place of `py` on Linux.
+
+```text
+python manage.py doctor
+python manage.py prepare
+python manage.py ci
+```
+
+The CI command creates a 480×320 Xvfb display, uses mock GPIO, exercises all six live generators and drives the preview in headless Chromium. It runs every test locally, including the visual comparison, persistence, latency, PNG and WebM checks. It needs no Pi, password, SSH key or release environment. Success requires an exit status of zero and a nonempty inventory without skips. Missing system dependencies, a missing reference or a browser launch error are failures.
+
+### GitHub hosting
+
+The suite runs on demand. No GitHub push workflow is enabled by this change. A future push check can use a standard GitHub-hosted Ubuntu runner, a read-only checkout with complete history and submodules, and the three commands above. Require public repository visibility. Keep deployment, Pi access, personal recordings and solve histories out of hosted CI. Avoid larger runners, paid services and unnecessary storage. Inspect the JSON summary in the job log before considering failure-only uploads.
+
+[GitHub's billing rules](https://docs.github.com/en/billing/concepts/product-billing/github-actions) exempt standard GitHub-hosted compute for public repositories from included compute usage. Larger runners are billable even for public repositories. Recheck these terms if the repository becomes private or the runner changes.
+
+## Reading results
+
+The command prints JSON and returns a nonzero status on failure. Read the report for that run before using any images left by an earlier command.
+
+| Ignored local file under `previews/` | Evidence |
+| --- | --- |
+| `verification.json` or `ci.json` | Parent commit, dirty state, candidate digest, environments, checks, timings, test IDs, skips, failures, frame paths and the combined coverage result |
+| `index.html` and named PNG files | Latest walkthrough. On mismatches look for the original and the pink difference overlay next to the actual frame. `last-failure.html` preserves the last failed review. |
+| `recording.json` | Most recent saved virtual input sequence and the exact scrambles consumed |
+| `replay.json`, `replay.html`, `events.jsonl` | Most recent scenario outcome, checkpoint frames and ordered input, state, display, save and scramble events |
+| `latency.json` and `performance.jsonl` | Most recent standalone measurement and append-only history of latency runs, including failed samples and the board snapshot |
+
+Compare timing rows from the same profile, filesystem and test method. The spare Pi uses an empty temporary directory on the release drive. Linux CI uses the builder's temporary storage. Each entry in `stop_fsync_ms` lists the actual storage waits for the corresponding `samples_ms.stopped` measurement. The maximum and percentile limits apply to the full stop time. See [the paired measurements](findings/2026-12-20-pi4-baseline.md#delay-between-the-pads-and-the-virtual-display). Check the maximum and the 95th percentile of each phase, the before/after power flags and the temperature. A fast virtual result leaves the physical display path unmeasured.
+
+## Release checks
+
+After publication, `py manage.py pi deploy` fetches the fork's main branch and prepares a separate release. Update the management checkout separately when its commands change. Tests run before activation. A disposable solve then exercises the selected interpreter, mock GPIO, real Tk drawing and storage. A failed smoke test restores both previous selection entries. A failed first activation leaves no selection.
+
+Run `py manage.py pi status` to inspect the selected revisions and `py manage.py pi verify` to rerun release checks. `py manage.py pi rollback` works offline and retests the previous local release before selecting it. None of these commands upgrades the wired Pi or copies user data.

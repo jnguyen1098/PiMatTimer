@@ -1,11 +1,11 @@
 """PiMatTimer commands. Run with Python 3.11 or newer from any directory."""
 
-from ipaddress import IPv4Address
 import json
 import os
 import re
 import subprocess
 import sys
+from ipaddress import IPv4Address
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
@@ -14,6 +14,14 @@ from practice import BASE, data_home
 from releases import Releases
 
 USAGE = """Choose a PiMatTimer command
+  doctor [pi]                      inspect dependencies, Git history and optional Pi
+  prepare                          install the pinned Chromium test browser
+  quality                          run lint, formatting, typing and syntax checks
+  verify changes                   test this working copy on the desktop and Pi
+  ci                               run all checks on Linux without a Pi or SSH
+  record                           save inputs from the running virtual screen
+  replay inspection|minute|recording  exercise a scenario on the Pi
+  latency                          measure mock pad edges to Tk pixels on the Pi
   keyboard                         test the original Tk timer with keyboard pads
   check [browser] [display] [live] core tests with optional Chromium, Xvfb or Node
   screen [user@host] [address]      drive the Tk mini screen on an isolated Pi display
@@ -27,11 +35,30 @@ REMOTE = ("status", "deploy", "rollback", "diagnostics", "benchmark", "verify")
 def ssh_options(target, address):
     if not re.fullmatch(r"(?:[\w][\w.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*", target, re.ASCII):
         raise ValueError("Expected a host name or user@host")
-    cmd = ["ssh", "-4", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-           "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+    cmd = [
+        "ssh",
+        "-4",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+    ]
     if address:
-        cmd.extend(["-o", "HostName=" + str(IPv4Address(address)),
-                    "-o", "HostKeyAlias=" + target.split("@")[-1]])
+        cmd.extend(
+            [
+                "-o",
+                "HostName=" + str(IPv4Address(address)),
+                "-o",
+                "HostKeyAlias=" + target.split("@")[-1],
+            ]
+        )
     return cmd
 
 
@@ -49,8 +76,7 @@ def remote(action, args):
 
 
 def check(options):
-    modes = {"browser": "PIMAT_TEST_BROWSER", "display": "PIMAT_TEST_DISPLAY",
-             "live": "PIMAT_TEST_LIVE"}
+    modes = {"browser": "PIMAT_TEST_BROWSER", "display": "PIMAT_TEST_DISPLAY", "live": "PIMAT_TEST_LIVE"}
     if set(options) - modes.keys():
         raise ValueError(USAGE)
     env = {**os.environ, **{flag: str(int(name in options)) for name, flag in modes.items()}}
@@ -60,7 +86,7 @@ def check(options):
         raise ValueError("No regression tests found")
     cmd = [sys.executable, "-B", "-m", "unittest", "-q", *tests]
     if "display" in options:
-        cmd = ["xvfb-run", "-a", "-s", "-screen 0 480x320x24", *cmd]
+        cmd = ["xvfb-run", "-a", "-s", "-screen 0 480x320x24 -nolisten tcp", *cmd]
     return subprocess.call(cmd, cwd=BASE, env=env)
 
 
@@ -69,8 +95,51 @@ def main(args):
         print(USAGE)
         return 0
     action, *rest = args
+    verifying = action == "verify" and rest[:1] == ["changes"]
+    if (action in ("quality", "ci", "prepare") and not rest) or verifying:
+        from tooling import ensure, prepare, show_quality
+
+        status = ensure(args)
+        if status is not None:
+            return status
+        if action == "prepare":
+            return prepare()
+        if action == "quality":
+            return show_quality()
+        if action == "ci":
+            from workbench import verify
+
+            return verify()
+    if action == "doctor" and not rest:
+        from doctor import diagnose
+
+        return diagnose()
+    if action == "record" and not rest:
+        from workbench import record
+
+        return record()
+    board = action == "doctor" and rest[:1] == ["pi"]
+    if verifying or board or action in ("latency", "replay"):
+        if action == "replay" and not rest:
+            raise ValueError(USAGE)
+        scenario = rest[0] if action == "replay" else None
+        dest = rest if action == "latency" else rest[1:]
+        if len(dest) > 2:
+            raise ValueError(USAGE)
+        target = dest[0] if dest else "pimat4.local"
+        options = ssh_options(target, dest[1] if len(dest) == 2 else None)
+        if board:
+            from doctor import diagnose
+
+            return diagnose(options, target)
+        from workbench import experiment, verify
+
+        if verifying:
+            return verify(options, target)
+        return experiment(options, target, scenario)
     if action in ("screen", "preview"):
         from preview import run
+
         if len(rest) > 2:
             raise ValueError(USAGE)
         target = rest[0] if rest else "pimat4.local"
@@ -84,6 +153,7 @@ def main(args):
         raise ValueError(USAGE)
     if action == "diagnostics":
         from diagnostics import snapshot
+
         print(json.dumps(snapshot(), indent=2))
         return 0
     if action == "keyboard":

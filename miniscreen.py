@@ -1,10 +1,10 @@
 """Exercise the physical Tk front end under Xvfb, including actual mock-pin callbacks."""
 
 import base64
+import os
 from contextlib import contextmanager
 from io import BytesIO
 from itertools import combinations
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -62,7 +62,7 @@ class Mat:
     def callback_error(self, kind, value, traceback):
         self.errors.append(f"Tk callback failed: {kind.__name__}: {value}")
 
-    def pump(self, seconds=.025):
+    def pump(self, seconds=0.025):
         until = monotonic() + seconds
         while not self.closed:
             self.root.update()
@@ -70,7 +70,7 @@ class Mat:
                 raise RuntimeError(self.errors[0])
             if monotonic() >= until:
                 return
-            sleep(.002)
+            sleep(0.002)
 
     def pad(self, index, pressed):
         if pressed != self.down[index]:
@@ -89,9 +89,15 @@ class Mat:
 
     def touch_button(self, caption):
         app = self.app
-        buttons = {"Settings": app.settingsButton, "Records": app.recordButton,
-                   "Solves": app.infoButton, "Back": app.backButton,
-                   "Exit": app.exitButton, "Sleep": app.sleepButton, "Shutdown": app.shutdownButton}
+        buttons = {
+            "Settings": app.settingsButton,
+            "Records": app.recordButton,
+            "Solves": app.infoButton,
+            "Back": app.backButton,
+            "Exit": app.exitButton,
+            "Sleep": app.sleepButton,
+            "Shutdown": app.shutdownButton,
+        }
         widget = buttons[caption]
         if not widget.winfo_ismapped():
             raise AssertionError(f"{caption} is hidden")
@@ -158,31 +164,42 @@ class Mat:
         if not issues and "digits" in boxes:
             x, y, w, h = boxes["digits"]
             # A mapped label can still be buried underneath another frame.
-            if all(lo == hi for lo, hi in image.crop((x, y, x+w, y+h)).getextrema()):
+            if all(lo == hi for lo, hi in image.crop((x, y, x + w, y + h)).getextrema()):
                 issues.append("Digit area contains only the background")
-        return dict(name=name, title=title, state=actual, boxes=boxes, issues=issues,
-                    png=base64.b64encode(data).decode("ascii"))
+        return dict(
+            name=name,
+            title=title,
+            state=actual,
+            boxes=boxes,
+            issues=issues,
+            png=base64.b64encode(data).decode("ascii"),
+        )
 
 
 @contextmanager
-def virtual_mat(clock=None):
+def virtual_mat(clock=None, *, solves=None, resources=None):
     from gpiozero import Device
     from gpiozero.pins.mock import MockFactory
-    from practice import Practice
+
     import timer
+    from practice import BASE, Practice
 
     if os.environ.get("PIMAT_TEST_DISPLAY") != "1":
         raise RuntimeError("Launch through the isolated preview or display check")
     # The production widget tree, fonts, button bindings and pad callbacks run unchanged.
     # Prevent all real network exports, screen sleep and power commands.
     factory = MockFactory()
-    with TemporaryDirectory() as folder, patch.object(Device, "pin_factory", factory), \
-            patch.object(timer, "socket") as network, patch.object(timer, "call"), \
-            patch.object(timer.Stopwatch, "sleep_display", lambda self: None), \
-            patch.object(timer.Stopwatch, "shutdown", lambda self: None), \
-            patch.object(timer, "monotonic_ns", clock or timer.monotonic_ns):
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(Device, "pin_factory", factory),
+        patch.object(timer, "socket") as network,
+        patch.object(timer, "call"),
+        patch.object(timer.Stopwatch, "sleep_display", lambda self: None),
+        patch.object(timer.Stopwatch, "shutdown", lambda self: None),
+        patch.object(timer, "monotonic_ns", clock or timer.monotonic_ns),
+    ):
         network.socket.side_effect = OSError("No exports in preview")
-        session = Practice(folder, live=False)
+        session = Practice(solves or folder, resources or BASE / "resources", live=False)
         app = timer.Stopwatch(keyboard=False, session=session)
         try:
             if clock:
@@ -204,6 +221,7 @@ def walkthrough():
     now = 1_000_000_000
     frames = []
     with virtual_mat(lambda: now) as mat:
+
         def advance(cs):
             nonlocal now
             now += cs * 10_000_000
@@ -287,7 +305,8 @@ def walkthrough():
 
 def compare_original(frames):
     """Run both versions on one X server so fonts and Tk settings match."""
-    from PIL import Image, ImageChops
+    from PIL import Image, ImageChops, ImageOps
+
     from benchmark import original_screens
 
     with TemporaryDirectory() as temp:
@@ -299,9 +318,19 @@ def compare_original(frames):
         with Image.open(BytesIO(base64.b64decode(frame["png"]))) as actual:
             delta = ImageChops.difference(expected, actual)
         if (box := delta.getbbox()) is not None:
-            frame["issues"].append(f"Pixels differ from the original in {box}")
+            r, g, b = delta.convert("RGB").split()
+            mask = ImageChops.lighter(r, ImageChops.lighter(g, b)).point(lambda v: 255 if v else 0)
+            diff = ImageOps.grayscale(expected).point(lambda v: v // 3).convert("RGB")
+            diff.paste((255, 0, 128), mask=mask)
+            frame["changed_pixels"] = mask.histogram()[255]
+            for key, image in (("original", expected), ("diff", diff)):
+                output = BytesIO()
+                image.save(output, "PNG")
+                frame[key] = base64.b64encode(output.getvalue()).decode("ascii")
+            frame["issues"].append(f"{frame['changed_pixels']} pixels differ from the original in {box}")
 
 
 if __name__ == "__main__":
     import json
+
     print(json.dumps(walkthrough()))

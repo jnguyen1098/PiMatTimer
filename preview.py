@@ -2,25 +2,42 @@
 
 import base64
 import hashlib
-from html import escape
-from io import BytesIO
 import json
-from pathlib import Path
 import re
 import shlex
 import struct
 import subprocess
 import tarfile
+from html import escape
+from io import BytesIO
 
 from practice import BASE
 
 PORT = 18766
 FILES = (
-    "benchmark.py", "diagnostics.py", "miniscreen.py", "screen_live.py", "timer.py", "practice.py", "timing.py",
-    "imagegen.py", "results.py", "scrambles.py", "releases.py", "webserver/server.py",
-    "webserver/templates/screen.html", "webserver/static/screen.css", "webserver/static/screen.js",
-    "resources/settingsicon.gif", "resources/infoicon.gif", "resources/recordicon.gif",
-    "resources/logo.gif", "resources/pb.gif", "resources/bar.gif", "resources/empty.gif",
+    "benchmark.py",
+    "diagnostics.py",
+    "miniscreen.py",
+    "screen_live.py",
+    "lab.py",
+    "timer.py",
+    "practice.py",
+    "timing.py",
+    "imagegen.py",
+    "results.py",
+    "scrambles.py",
+    "releases.py",
+    "webserver/server.py",
+    "webserver/templates/screen.html",
+    "webserver/static/screen.css",
+    "webserver/static/screen.js",
+    "resources/settingsicon.gif",
+    "resources/infoicon.gif",
+    "resources/recordicon.gif",
+    "resources/logo.gif",
+    "resources/pb.gif",
+    "resources/bar.gif",
+    "resources/empty.gif",
     *(f"resources/scrambles{str(n) * 3}.txt" for n in range(2, 8)),
 )
 
@@ -53,6 +70,7 @@ with tempfile.TemporaryDirectory() as temp:
 
 def bundle():
     import gzip
+
     buf = BytesIO()
     with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0, compresslevel=2) as archive:
         with tarfile.open(fileobj=archive, mode="w|") as tar:
@@ -67,7 +85,18 @@ def bundle():
     return buf.getvalue()
 
 
-def write_report(out, frames, version):
+def save_frame(out, name, payload):
+    data = base64.b64decode(payload, validate=True)
+    if (
+        not data.startswith(b"\x89PNG\r\n\x1a\n")
+        or len(data) < 24
+        or struct.unpack(">II", data[16:24]) != (480, 320)
+    ):
+        raise ValueError(f"Invalid 480×320 frame for {name}")
+    (out / f"{name}.png").write_bytes(data)
+
+
+def write_report(out, frames, version, *, replay=False):
     """Keep lossless captures. A green rerun retains the preceding red report."""
     if not frames:
         raise ValueError("No frames returned")
@@ -77,23 +106,36 @@ def write_report(out, frames, version):
         name = frame["name"]
         if not re.fullmatch("[a-z0-9-]+", name):
             raise ValueError("Invalid frame name")
-        data = base64.b64decode(frame["png"], validate=True)
-        if (not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 24
-                or struct.unpack(">II", data[16:24]) != (480, 320)):
-            raise ValueError(f"Invalid 480×320 frame for {name}")
-        (out / f"{name}.png").write_bytes(data)
+        save_frame(out, name, frame["png"])
+        extra = ""
+        if "original" in frame:
+            for key, label in (("original", "Original"), ("diff", "Difference in pink")):
+                save_frame(out, name + "-" + key, frame[key])
+                extra += (
+                    f'<p>{label}</p><img width="480" height="320" alt="{label}" '
+                    f'src="data:image/png;base64,{frame[key]}">'
+                )
+            extra = f"<details open><summary>Compare with original</summary>{extra}</details>"
         title = escape(frame["title"])
         bad = bool(frame["issues"])
         count += int(bad)
         issues = "".join(f"<li>{escape(x)}</li>" for x in frame["issues"])
         cards.append(f"""
-          <article class="card {'fail' if bad else 'pass'}" id="{name}">
+          <article class="card {"fail" if bad else "pass"}" id="{name}">
             <header><small>{i:02d}</small><h2>{title}</h2>
-              <span class="chip">{'Check' if bad else 'Pass'}</span></header>
-            <img width="480" height="320" src="data:image/png;base64,{frame['png']}" alt="{title}">
-            {'<ul>' + issues + '</ul>' if issues else ''}
+              <span class="chip">{"Check" if bad else "Pass"}</span></header>
+            {"<p>Actual</p>" if extra else ""}
+            <img width="480" height="320" src="data:image/png;base64,{frame["png"]}" alt="{title}">
+            {extra}
+            {"<ul>" + issues + "</ul>" if issues else ""}
           </article>""")
     style = (BASE / "webserver/static/screen.css").read_text(encoding="utf-8")
+    description = (
+        "Replay checks the requested events and expectations."
+        if replay
+        else "Checks cover buttons, timer behaviour and the original screen pixels. "
+        "Long scrambles can clip in the original layout."
+    )
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -102,13 +144,13 @@ def write_report(out, frames, version):
 <div class="top"><strong>PiMatTimer</strong><span>Screen review</span><code>{escape(version)}</code></div>
 <div class="heading"><div><h1>Mini screen</h1>
 <p>Raspberry Pi · Fullscreen Tk · Virtual 480 × 320 display</p></div>
-<div class="totals {'fail' if count else 'pass'}"><b>{len(frames)-count} / {len(frames)} passed</b>
+<div class="totals {"fail" if count else "pass"}"><b>{len(frames) - count} / {len(frames)} passed</b>
 <span>{count} with issues</span></div></div>
 <p>Captured from the app using simulated pads, screen taps and a controlled clock.
-Check readability by eye. The checks cover buttons, timer behaviour and the original screen pixels. Long scrambles can clip in the original layout.</p>
-{'<input type="checkbox" id="failures"><label for="failures">Show failures only</label>' if count else ''}
-<div class="grid">{''.join(cards)}</div></main></body></html>"""
-    (out / "index.html").write_text(page, encoding="utf-8")
+Check readability by eye. {description}</p>
+{'<input type="checkbox" id="failures"><label for="failures">Show failures only</label>' if count else ""}
+<div class="grid">{"".join(cards)}</div></main></body></html>"""
+    (out / ("replay.html" if replay else "index.html")).write_text(page, encoding="utf-8")
     if count:
         (out / "last-failure.html").write_text(page, encoding="utf-8")
     return count
@@ -128,6 +170,7 @@ def run(action, ssh, target, out=BASE / "previews"):
     print("Testing working copy", version, flush=True)
     if action == "screen":
         with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
+            assert proc.stdin is not None
             try:
                 proc.stdin.write(payload)
                 proc.stdin.flush()

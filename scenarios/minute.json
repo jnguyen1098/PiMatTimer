@@ -1,0 +1,16 @@
+{
+  "events": [
+    {"ms": 0, "expect": {"state": "idle", "count": 0}},
+    {"ms": 10, "pad": 0, "down": true},
+    {"ms": 10, "pad": 1, "down": true},
+    {"ms": 100, "pad": 0, "down": false},
+    {"ms": 100, "pad": 1, "down": false},
+    {"ms": 60060, "expect": {"state": "running", "digits": "59.96"}},
+    {"ms": 60110, "expect": {"state": "running", "digits": "1:00.01"}},
+    {"ms": 62440, "pad": 0, "down": true},
+    {"ms": 62440, "pad": 1, "down": true},
+    {"ms": 62500, "pad": 0, "down": false},
+    {"ms": 62500, "pad": 1, "down": false},
+    {"ms": 62510, "expect": {"state": "idle", "digits": "1:02.34", "count": 1}}
+  ]
+}

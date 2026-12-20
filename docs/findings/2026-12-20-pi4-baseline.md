@@ -65,6 +65,21 @@ The revised scheduler wakes for the next paint deadline while polling input inde
 
 The first live 3×3 scramble took 1,143 ms, including Node startup. Reusing the same puzzle tables gave a median of **53.28 ms** and a 95th percentile of **83.82 ms** over the next 20 scrambles. The solver is the pinned pyTwistyScrambler JavaScript, with the original functions and move counts. A separate probe of 4×4 took 9.44 s for the first call inside Node and 1.15–2.37 s for the next four. Keep the reserve available. A warm worker trades memory for latency. The separate Node process reached about 70 MiB for 3×3 and 130 MiB for 4×4 during those probes. It is released on puzzle changes and exit.
 
+## Delay between the pads and the virtual display
+
+The software probe timestamps the second mock pad edge and waits for pixels of the expected digit color in Xvfb. After one warm-up, 30 trials per transition on the same headless Pi 4 gave these stop times. The app flushed the new solve and updated the scramble offset in both runs.
+
+| Temporary history location | Median stop | 95th percentile | Slowest stop | Time in fsync at that stop |
+| --- | ---: | ---: | ---: | ---: |
+| RAM-backed `/tmp` (tmpfs) | 12.76 ms | 17.57 ms | 17.60 ms | 0.008 ms |
+| Release drive (ext4) | 23.35 ms | 26.99 ms | 32.73 ms | 19.78 ms |
+
+Firmware flags stayed clear. The other three transitions had 95th percentiles below 13 ms in both runs. Storage can affect the stop frame. This comparison does not isolate the cause of continuous lag on the dismantled Pi 4 display.
+
+A Linux virtual machine on the development computer separately recorded a 346.9 ms stop. In a follow-up with storage instrumentation, one of 120 stops took 278.4 ms, of which 273.9 ms elapsed inside two calls to `fsync`. The maximum across those 120 stops after subtracting their own sync times was 13.35 ms. The first outlier had no per-call instrumentation, so its cause remains unknown. These are virtual-machine observations and do not measure Pi storage.
+
+Run `py manage.py latency` for fresh results. The Pi uses an empty temporary history on the release drive. The project keeps the full elapsed time for its regression limits. The report identifies the backing filesystem and pairs each measured stop with its storage waits. Compare runs with similar storage, profile, power and load.
+
 ## Physical comparison
 
 Use the same Pi, storage, software, power supply and scripted input for each panel. Record panel ID, driver, SPI clock, framebuffer path and firmware flags. Film the input and pixels together, with frame rate recorded. Compare time to the first changed pixel and completed update across repeated trials, in both directions. Include an HDMI reference if available. A faster diagram or a higher desktop refresh rate alone does not identify the old Pi 4 panel bottleneck.

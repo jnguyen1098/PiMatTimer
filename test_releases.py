@@ -1,14 +1,13 @@
 """Release selection, mutual exclusion and SSH command tests. No remote calls."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import subprocess
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import call, patch
 
 from manage import ssh_command
 from releases import Releases, exclusive
-
 
 A, B, C = ("a" * 40, "b" * 40, "c" * 40)
 
@@ -23,6 +22,7 @@ class ReleaseTests(unittest.TestCase):
         self.raw = b"9.78 - R2 U\r\n" * 41 + bytes(65)
         self.solve.write_bytes(self.raw)
         self.prepare = self.enterContext(patch.object(self.store, "prepare"))
+        self.smoke = self.enterContext(patch.object(self.store, "smoke"))
         self.verify = self.enterContext(patch.object(self.store, "verify"))
         self.fetch = self.enterContext(patch.object(self.store, "fetch", return_value=A))
         self.git = self.enterContext(patch("releases.git"))
@@ -74,6 +74,26 @@ class ReleaseTests(unittest.TestCase):
             self.store.deploy()
         self.assertEqual(self.store.read(), (B, A))
 
+    def test_smoke_failure_restores_exact_previous_selection(self):
+        self.deploy_pair()
+        self.fetch.return_value = C
+        prior = self.store.pointer.read_bytes()
+
+        def break_candidate(commit):
+            self.assertEqual(self.store.read(), (C, B))
+            raise RuntimeError("No display")
+
+        self.smoke.side_effect = break_candidate
+        with self.assertRaisesRegex(RuntimeError, "No display"):
+            self.store.deploy()
+        self.assertEqual(self.store.pointer.read_bytes(), prior)
+
+    def test_failed_first_smoke_leaves_no_selection(self):
+        self.smoke.side_effect = RuntimeError("bad first release")
+        with self.assertRaisesRegex(RuntimeError, "bad first release"):
+            self.store.deploy()
+        self.assertEqual(self.store.read(), (None, None))
+
     def test_writer_and_deploy_never_overlap(self):
         with exclusive(self.home):
             with self.assertRaisesRegex(RuntimeError, "in use"):
@@ -115,7 +135,36 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("HostName=192.0.2.2", command)
         self.assertIn("HostKeyAlias=board.local", command)
         self.assertNotIn("-L", command)
-        for args in (("unexpected",), ("status", "-V"), ("status", "bad target"),
-                     ("deploy", "board.local", "not-an-ip")):
+        for args in (
+            ("unexpected",),
+            ("status", "-V"),
+            ("status", "bad target"),
+            ("deploy", "board.local", "not-an-ip"),
+        ):
             with self.assertRaises(ValueError):
                 ssh_command(*args)
+
+
+class ReleaseCoverage(unittest.TestCase):
+    def test_new_and_previous_release_verifiers(self):
+        with TemporaryDirectory() as scratch:
+            store = Releases(scratch, scratch)
+            app, python = store.paths(A)
+            app.mkdir(parents=True)
+            with (
+                patch.object(store, "check_source"),
+                patch("releases.subprocess.run") as run,
+                patch("builtins.print"),
+            ):
+                store.verify(A)
+                self.assertIn("manage.py", run.call_args.args[0])
+                (app / "verification.py").touch()
+                store.verify(A)
+                command = run.call_args.args[0]
+                self.assertEqual(command[-2:], ["verification.py", "release"])
+                self.assertIn("xvfb-run", command)
+                self.assertIn(python, command)
+                self.assertTrue(run.call_args.kwargs["check"])
+                self.assertEqual(
+                    run.call_args.kwargs["env"]["PIMAT_LATENCY_PARENT"], str(store.home / "releases")
+                )

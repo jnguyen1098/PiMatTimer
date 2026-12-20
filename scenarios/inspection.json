@@ -1,0 +1,26 @@
+{
+  "events": [
+    {"ms": 0, "expect": {"state": "idle", "digits": "0.00", "count": 0}},
+    {"ms": 100, "tap": [43, 294]},
+    {"ms": 200, "choose": "inspection", "value": "Yes"},
+    {"ms": 300, "tap": [53, 294]},
+    {"ms": 400, "expect": {"inspection": true, "state": "idle"}},
+    {"ms": 500, "pad": 0, "down": true},
+    {"ms": 500, "pad": 1, "down": true},
+    {"ms": 600, "pad": 0, "down": false},
+    {"ms": 600, "pad": 1, "down": false},
+    {"ms": 700, "expect": {"state": "inspection", "digits": "15"}},
+    {"ms": 5600, "pad": 0, "down": true},
+    {"ms": 5600, "pad": 1, "down": true},
+    {"ms": 5600, "expect": {"state": "ready", "digits": "10"}},
+    {"ms": 5700, "pad": 0, "down": false},
+    {"ms": 5700, "pad": 1, "down": false},
+    {"ms": 6700, "expect": {"state": "running", "digits": "1.00"}},
+    {"ms": 8040, "pad": 0, "down": true},
+    {"ms": 8040, "pad": 1, "down": true},
+    {"ms": 8040, "expect": {"state": "stopped", "digits": "2.34", "count": 1}},
+    {"ms": 8100, "pad": 0, "down": false},
+    {"ms": 8100, "pad": 1, "down": false},
+    {"ms": 8120, "expect": {"state": "idle", "digits": "2.34", "count": 1}}
+  ]
+}

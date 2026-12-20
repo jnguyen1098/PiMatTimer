@@ -1,11 +1,11 @@
 """On-demand Pi releases. Only the tested revision pointer is switched."""
 
-from contextlib import contextmanager
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from results import replace_bytes
@@ -18,7 +18,7 @@ def exclusive(home):
     """One practice writer or release change at a time, including across processes."""
     home.mkdir(parents=True, exist_ok=True)
     with (home / "writer.txt").open("a+b") as handle:
-        if os.name == "nt":
+        if sys.platform == "win32":
             import msvcrt
 
             if not handle.tell():
@@ -29,12 +29,14 @@ def exclusive(home):
             import fcntl
 
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise RuntimeError("PiMatTimer is in use. Close practice or finish the update first.") from exc
+            raise RuntimeError(
+                "PiMatTimer is in use. Close practice or finish the update first."
+            ) from exc
         yield  # Closing the handle releases the lock, including on process exit.
 
 
@@ -72,8 +74,14 @@ class Releases:
     def fetch(self):
         if git(self.repo, "remote", "get-url", "origin").removesuffix(".git") != FORK:
             raise ValueError("Expected origin to point to " + FORK)
-        git(self.repo, "fetch", "--quiet", "--no-tags", "origin",
-            "refs/heads/main:refs/remotes/origin/main")
+        git(
+            self.repo,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "origin",
+            "refs/heads/main:refs/remotes/origin/main",
+        )
         return revision(git(self.repo, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}"))
 
     def prepare(self, commit):
@@ -92,33 +100,123 @@ class Releases:
                 src.rename(app)
         self.check_source(commit)
         # Create the environment at its final path. Venv entry points are absolute.
-        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", python.parents[1]],
-                       check=True)
-        subprocess.run([python, "-B", "-m", "pip", "install", "--disable-pip-version-check",
-                        "--quiet", "-r", "requirements.txt"], cwd=app, check=True)
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--system-site-packages", python.parents[1]], check=True
+        )
+        subprocess.run(
+            [
+                python,
+                "-B",
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--quiet",
+                "-r",
+                "requirements.txt",
+            ],
+            cwd=app,
+            check=True,
+        )
 
     def check_source(self, commit):
         app, _ = self.paths(commit)
         modules = git(app, "submodule", "status", "--recursive")
-        if (git(app, "rev-parse", "HEAD") != commit
-                or not modules or any(line.lstrip().startswith(("-", "+", "U"))
-                                      for line in modules.splitlines())
-                or git(app, "status", "--porcelain", "--untracked-files=all", "--ignored")):
+        if (
+            git(app, "rev-parse", "HEAD") != commit
+            or not modules
+            or any(line.lstrip().startswith(("-", "+", "U")) for line in modules.splitlines())
+            or git(app, "status", "--porcelain", "--untracked-files=all", "--ignored")
+        ):
             raise ValueError("Release source changed or incomplete. Leaving active.txt untouched.")
 
     def verify(self, commit):
         self.check_source(commit)
         app, python = self.paths(commit)
         print("Testing", commit, flush=True)
-        subprocess.run([python, "-B", "manage.py", "check", "display", "live"],
-                       cwd=app, env={**os.environ, "PIMAT_HISTORY_REPO": str(self.repo)}, check=True, timeout=300)
+        if (app / "verification.py").is_file():
+            command = [
+                "xvfb-run",
+                "-a",
+                "-s",
+                "-screen 0 480x320x24 -nolisten tcp",
+                python,
+                "-B",
+                "verification.py",
+                "release",
+            ]
+        else:
+            # Support an offline rollback to the original preview release.
+            command = [python, "-B", "manage.py", "check", "display", "live"]
+        subprocess.run(
+            command,
+            cwd=app,
+            env={
+                **os.environ,
+                "PIMAT_HISTORY_REPO": str(self.repo),
+                "PIMAT_LATENCY_PARENT": str(self.home / "releases"),
+            },
+            check=True,
+            timeout=300,
+        )
+        self.check_source(commit)
+
+    def smoke(self, commit):
+        """Open the selected release with mock GPIO and save one disposable solve."""
+        if self.read()[0] != commit:
+            raise RuntimeError("Unexpected release after selection")
+        app, python = self.paths(commit)
+        # The previous release can predate this command. Only use its virtual mat API.
+        probe = """
+from miniscreen import virtual_mat
+now = 0
+with virtual_mat(lambda: now) as mat:
+    for down in (True, False, True, False):
+        mat.pad(0, down)
+        mat.pad(1, down)
+        mat.pump()
+        now += 1_230_000_000
+    image, _ = mat.capture()
+    entries = mat.app.session.history.entries
+    if mat.state != "idle" or image.size != (480, 320) or [s.value for s in entries] != [123]:
+        raise RuntimeError("Virtual solve or screen did not survive activation")
+"""
+        with TemporaryDirectory() as temp:
+            env = {**os.environ, "PIMAT_TEST_DISPLAY": "1", "HOME": temp, "XDG_DATA_HOME": temp}
+            subprocess.run(
+                [
+                    "xvfb-run",
+                    "-a",
+                    "-s",
+                    "-screen 0 480x320x24 -nolisten tcp",
+                    python,
+                    "-B",
+                    "-c",
+                    probe,
+                ],
+                cwd=app,
+                env=env,
+                check=True,
+                timeout=40,
+            )
         self.check_source(commit)
 
     def _switch(self, candidate, current):
         self.verify(candidate)
-        if current != candidate:
-            data = candidate + "\n" + (current + "\n" if current else "")
-            replace_bytes(self.pointer, data.encode("ascii"))
+        if current == candidate:
+            self.smoke(candidate)
+            return
+        prior = self.pointer.read_bytes() if current else None
+        data = candidate + "\n" + (current + "\n" if current else "")
+        replace_bytes(self.pointer, data.encode("ascii"))
+        try:
+            self.smoke(candidate)
+        except BaseException:
+            if prior is None:
+                self.pointer.unlink()
+            else:
+                replace_bytes(self.pointer, prior)
+            raise
 
     def deploy(self):
         with exclusive(self.home):
@@ -144,13 +242,18 @@ class Releases:
                 raise ValueError("Deploy a release before running checks.")
             if action == "verify":
                 self.verify(current)
+                self.smoke(current)
             elif action == "benchmark":
                 self.check_source(current)
                 app, python = self.paths(current)
                 # Releases have a shallow Git history. Read the old reference
                 # code from the full checkout while measuring the active release.
-                subprocess.run([python, "-B", "-u", "benchmark.py"], cwd=app, check=True,
-                               env={**os.environ, "PIMAT_HISTORY_REPO": str(self.repo)},
-                               timeout=300)
+                subprocess.run(
+                    [python, "-B", "-u", "benchmark.py"],
+                    cwd=app,
+                    check=True,
+                    env={**os.environ, "PIMAT_HISTORY_REPO": str(self.repo)},
+                    timeout=300,
+                )
             else:
                 raise ValueError("Unknown check")
