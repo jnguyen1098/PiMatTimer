@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="screen-token" content="{{ token }}">
+  <title>PiMatTimer · Mini screen</title>
+  <link rel="stylesheet" href="/static/screen.css">
+  <script src="/static/screen.js" defer></script>
+</head>
+<body>
+<main class="wrap bench">
+  <div class="top">
+    <strong><svg width="29" height="30" viewBox="0 0 36 40" aria-hidden="true">
+      <path d="m18 1 17 9v20l-17 9-17-9V10z" fill="#142c2b"/>
+      <path d="M18 4 31 11 18 18 5 11z" fill="#60efb9"/>
+      <path d="m4 14 12.5 6.6v14.2L4 28z" fill="#24b88c"/>
+      <path d="m32 14-12.5 6.6v14.2L32 28z" fill="#eff8f4"/>
+      <path d="m11 7 14.5 7.5v17M25 7l-14.5 7.5v17M3 20l15 8 15-8" stroke="#142c2b" fill="none" stroke-width="2"/>
+    </svg>PiMatTimer</strong>
+    <span>Display lab</span>
+    <button id="end">End preview</button>
+  </div>
+  <div class="heading">
+    <div><h1>Mini screen</h1><p>Raspberry Pi 4 · Fullscreen Tk · 480 × 320</p></div>
+    <div class="live" id="connection" role="status">Connecting</div>
+  </div>
+  <div id="notice" role="alert" hidden></div>
+  <div class="columns">
+    <section aria-label="Interactive timer">
+      <div class="case">
+        <canvas width="480" height="320" id="screen" aria-label="Virtual LCD. Tap the controls in the screen."></canvas>
+        <div class="case-line"><span>VIRTUAL LCD</span><i></i><span id="fps">— fps</span></div>
+      </div>
+      <div class="pads">
+        <button id="left" class="pad" data-pad="0" aria-pressed="false">
+          <kbd>F</kbd><span>Left pad</span><i></i>
+        </button>
+        <button id="right" class="pad" data-pad="1" aria-pressed="false">
+          <kbd>J</kbd><span>Right pad</span><i></i>
+        </button>
+      </div>
+    </section>
+    <aside>
+      <section class="panel">
+        <div class="between"><h2>Timer state</h2><strong class="state" id="phase">—</strong></div>
+        <p>Tap inside the screen to use the touchscreen controls. Hold <b>F</b> and <b>J</b> together, release both to start and press both to stop.</p>
+        <div class="status-pads">
+          <span id="pin0">GPIO 19</span><span id="pin1">GPIO 26</span>
+        </div>
+        <button id="reset">Reset demo</button>
+      </section>
+      <section class="panel capture">
+        <h2>Capture screen</h2>
+        <div class="actions">
+          <button id="record"><i></i><span>Record clip</span></button>
+          <button id="save">Save PNG</button>
+        </div>
+        <p id="record-note">Clips include only the 480 × 320 screen.</p>
+        <div id="clip" hidden><video id="replay" controls playsinline></video>
+          <a id="download" download="pimat-screen.webm">Download clip</a></div>
+      </section>
+      <p class="foot">Simulated pads and temporary solves. Screen sleep and Pi shutdown are disabled. Feed speed reflects the preview connection.</p>
+      <p class="foot">Working copy <code>{{ version }}</code></p>
+    </aside>
+  </div>
+</main>
+</body>
+</html>

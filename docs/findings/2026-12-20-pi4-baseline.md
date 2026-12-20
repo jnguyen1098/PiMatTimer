@@ -1,0 +1,70 @@
+# Pi 4 software baseline on 20 December 2026
+
+The clearest change was the time to prepare the next 3×3 diagram. The original process wrote the entire GIF after each individual move. The fork draws once in memory. That can explain a late diagram. This test cannot explain slow LCD scans or touch response.
+
+## Original interface with the current backend
+
+The compatibility reference is `97e30a9`, the original fork after merging the installer and upstream docs. The 480×320 Xvfb walkthrough ran both versions on the same Pi 4 with the same clock inputs and scramble lines. All 23 frames matched exactly. The comparison covers both pads, minute rollover, 12 solves, the gear, list and trophy screens, inspection starts and all six puzzle sizes. The original long scrambles can clip at the display edges. The comparison deliberately preserves those pixels.
+
+The LAN export page matched in headless Chromium at viewport widths of 375, 480 and 1280 pixels with a fixed timestamp. The shutdown form uses POST and the same visible button and response.
+
+| Pi 4 measurement | Original | Current |
+| --- | ---: | ---: |
+| Median 3×3 diagram preparation, 20 pairs | 1,016.20 ms | 1.36 ms |
+| Median reserve read, 20 pairs | 19.61 ms | 0.27 ms |
+| Tk label requests per second, median of four trials | 94.83 | 93.66 |
+| Median of the four 95th percentile label gaps | 10.35 ms | 10.43 ms |
+| Time lost during the simulated 100 ms stall, median | 100 ms | 0 ms |
+
+All 20 diagram pairs matched across their complete RGB images. The original Tk timer requested a redraw every 10 ms. The current timer uses the same target and timestamps pad edges independently. Cold 3×3 generation took 1,207 ms and the next 20 calls had a median of 54.23 ms. Firmware reported no power or throttling flags before or after this run. The board had no LCD attached.
+
+Run `py manage.py preview` for the working-copy comparison and `py manage.py pi benchmark` for the deployed measurements. The earlier experiments below used a slower redraw limit.
+
+## Earlier experiments
+
+Pi 4 Model B Rev 1.1, 4 GB, Raspberry Pi OS Lite arm64 Trixie, kernel 6.18.65+rpt-rpi-v8, Python 3.13.5, Node 20.19.2. The first run measured the initial in-memory renderer and an experimental 33 ms redraw interval. The historical renderer and timer redraw method come from `ac72a0c`. No panel, pads or desktop compositor were attached. Xvfb supplied 480×320 at 24 bits. Temperature rose from 57.0 to 63.8 °C. Firmware reported no current or historical throttling or undervoltage before or after the run.
+
+Run `python -B benchmark.py` from the installed environment on the Pi in a full Git checkout with the old commit available. The "current" column measures the running checkout. The script reads Git history and runs the pinned old drawing code only on temporary files. It leaves the bundled reserves and solve history untouched.
+
+## Results
+
+| Component, 20 samples | Original median | Fork median | Original p95 | Fork p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Prepare a 3×3 diagram | 1,041.32 ms | 1.35 ms | 1,066.58 ms | 1.50 ms |
+| Read next reserve entry | 19.45 ms | 0.177 ms | 20.42 ms | 0.209 ms |
+
+The old path includes launching Python and saving the GIF. The new renderer is already imported. All 20 pairs matched at sticker centres. Reserve timing compares head, tail and mv on a copy with opening, seeking and reading one line. This excludes generation, settings persistence and screen presentation. Six live 3×3 scrambles through PyExecJS took a median 1,178 ms (p95 1,763 ms). Prefetching and fallback matter even on the Pi 4.
+
+| Isolated Tk running label, median of four 3 s trials | Original | Fork |
+| --- | ---: | ---: |
+| Label updates per second | 95.00 | 24.00 |
+| 95th percentile gap between label updates | 10.26 ms | 41.17 ms |
+| Python CPU, percentage of one core | 3.33% | 2.95% |
+| Peak process RSS, including harness | 51.33 MiB | 46.71 MiB |
+| Time lost with one artificial 100 ms stall | 100 ms | 0 ms |
+
+Trials alternated order. Both processes imported the same test environment. These are label requests, not measured panel frames. The initial 8 ms input poll plus a 33.3 ms paint deadline often produced a 40 ms gap. In the old rule the displayed text at stop was saved. The stall experiment holds Tk for 100 ms and compares that text with a replay of timestamped input edges at the same instant, rounded to hundredths. It measures the effect of a stale label, not physical switch latency. Xvfb and Node memory are excluded. Four runs cannot establish a general memory advantage.
+
+## Follow-up with the shared timer and warm solver
+
+Repeat using `py manage.py pi benchmark` from the computer after deployment. The benchmark uses the active app with the full management checkout for historical code. For a standalone run, use `python benchmark.py` in a full Linux checkout with its dependencies and the old commit. Keep the board idle during the run. Inputs, GIFs and reserve rewrites are temporary.
+
+On the same Pi 4 with the reusable Node worker and a 33 ms paint deadline, the board went from 65.2 to 65.7 °C with both sets of firmware flags clear. These are medians from the same method as above.
+
+| Measurement | Original | Updated |
+| --- | ---: | ---: |
+| 3×3 diagram, 20 samples | 1,016.24 ms | 1.36 ms |
+| Next reserve entry, 20 samples | 19.56 ms | 0.27 ms |
+| Tk label requests per second, four 3 s trials | 94.50 | 28.67 |
+| 95th percentile gap between label requests | 10.36 ms | 33.84 ms |
+| Python CPU as a percentage of one core | 4.48% | 2.54% |
+| Peak Python process RSS including the harness | 51.42 MiB | 46.78 MiB |
+| Saved time lost during a 100 ms stall | 105 ms | 0 ms |
+
+The revised scheduler wakes for the next paint deadline while polling input independently. The old timing error can exceed the length of the stall because the last paint already preceded the stall. All 20 diagram pairs matched at the sticker centres.
+
+The first live 3×3 scramble took 1,143 ms, including Node startup. Reusing the same puzzle tables gave a median of **53.28 ms** and a 95th percentile of **83.82 ms** over the next 20 scrambles. The solver is the pinned pyTwistyScrambler JavaScript, with the original functions and move counts. A separate probe of 4×4 took 9.44 s for the first call inside Node and 1.15–2.37 s for the next four. Keep the reserve available. A warm worker trades memory for latency. The separate Node process reached about 70 MiB for 3×3 and 130 MiB for 4×4 during those probes. It is released on puzzle changes and exit.
+
+## Physical comparison
+
+Use the same Pi, storage, software, power supply and scripted input for each panel. Record panel ID, driver, SPI clock, framebuffer path and firmware flags. Film the input and pixels together, with frame rate recorded. Compare time to the first changed pixel and completed update across repeated trials, in both directions. Include an HDMI reference if available. A faster diagram or a higher desktop refresh rate alone does not identify the old Pi 4 panel bottleneck.

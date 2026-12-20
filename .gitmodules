@@ -1,3 +1,3 @@
 [submodule "pyTwistyScrambler"]
 	path = pyTwistyScrambler
-	url = git@github.com:mrusse/pyTwistyScrambler
+	url = https://github.com/mrusse/pyTwistyScrambler.git

@@ -1,0 +1,145 @@
+"""Run the working copy on a disposable virtual screen on the development Pi."""
+
+import base64
+import hashlib
+from html import escape
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+import shlex
+import struct
+import subprocess
+import tarfile
+
+from practice import BASE
+
+PORT = 18766
+FILES = (
+    "benchmark.py", "diagnostics.py", "miniscreen.py", "screen_live.py", "timer.py", "practice.py", "timing.py",
+    "imagegen.py", "results.py", "scrambles.py", "releases.py", "webserver/server.py",
+    "webserver/templates/screen.html", "webserver/static/screen.css", "webserver/static/screen.js",
+    "resources/settingsicon.gif", "resources/infoicon.gif", "resources/recordicon.gif",
+    "resources/logo.gif", "resources/pb.gif", "resources/bar.gif", "resources/empty.gif",
+    *(f"resources/scrambles{str(n) * 3}.txt" for n in range(2, 8)),
+)
+
+# A size prefix leaves stdin open for the lifetime of an interactive session.
+# The Pi supplies the interpreter. Only the uploaded working files run inside Xvfb.
+BOOT = """
+import hashlib, io, os, subprocess, sys, tarfile, tempfile
+from pathlib import Path
+from practice import data_home
+from releases import Releases
+store = Releases(data_home(), Path.cwd())
+active, _ = store.read()
+if not active:
+    sys.exit("Deploy the first Pi release to provide the preview environment.")
+_, python = store.paths(active)
+length = int(sys.stdin.buffer.readline(20))
+payload = sys.stdin.buffer.read(length)
+if len(payload) != length or hashlib.sha256(payload).hexdigest()[:12] != sys.argv[2]:
+    sys.exit("Incomplete screen preview upload.")
+with tempfile.TemporaryDirectory() as temp:
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+        archive.extractall(temp, filter="data")
+    cmd = ["xvfb-run", "-a", "-s", "-screen 0 480x320x24 -nolisten tcp", python, "-B", "-u"]
+    cmd += ["screen_live.py", sys.argv[2]] if sys.argv[1] == "screen" else ["miniscreen.py"]
+    env = {**os.environ, "PIMAT_TEST_DISPLAY":"1", "PIMAT_HISTORY_REPO": str(Path.cwd()),
+           "XDG_DATA_HOME":temp, "HOME":temp}
+    sys.exit(subprocess.call(cmd, cwd=temp, env=env))
+"""
+
+
+def bundle():
+    import gzip
+    buf = BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0, compresslevel=2) as archive:
+        with tarfile.open(fileobj=archive, mode="w|") as tar:
+            for filename in FILES:
+                source = BASE / filename
+                if source.resolve() != source or not source.is_file():
+                    raise ValueError(f"Expected regular source file {filename}")
+                data = source.read_bytes()
+                entry = tarfile.TarInfo(filename)
+                entry.size = len(data)
+                tar.addfile(entry, BytesIO(data))
+    return buf.getvalue()
+
+
+def write_report(out, frames, version):
+    """Keep lossless captures. A green rerun retains the preceding red report."""
+    if not frames:
+        raise ValueError("No frames returned")
+    out.mkdir(parents=True, exist_ok=True)
+    cards, count = [], 0
+    for i, frame in enumerate(frames, 1):
+        name = frame["name"]
+        if not re.fullmatch("[a-z0-9-]+", name):
+            raise ValueError("Invalid frame name")
+        data = base64.b64decode(frame["png"], validate=True)
+        if (not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 24
+                or struct.unpack(">II", data[16:24]) != (480, 320)):
+            raise ValueError(f"Invalid 480×320 frame for {name}")
+        (out / f"{name}.png").write_bytes(data)
+        title = escape(frame["title"])
+        bad = bool(frame["issues"])
+        count += int(bad)
+        issues = "".join(f"<li>{escape(x)}</li>" for x in frame["issues"])
+        cards.append(f"""
+          <article class="card {'fail' if bad else 'pass'}" id="{name}">
+            <header><small>{i:02d}</small><h2>{title}</h2>
+              <span class="chip">{'Check' if bad else 'Pass'}</span></header>
+            <img width="480" height="320" src="data:image/png;base64,{frame['png']}" alt="{title}">
+            {'<ul>' + issues + '</ul>' if issues else ''}
+          </article>""")
+    style = (BASE / "webserver/static/screen.css").read_text(encoding="utf-8")
+    page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiMatTimer · Screen review</title><style>{style}</style></head>
+<body><main class="wrap report">
+<div class="top"><strong>PiMatTimer</strong><span>Screen review</span><code>{escape(version)}</code></div>
+<div class="heading"><div><h1>Mini screen</h1>
+<p>Raspberry Pi · Fullscreen Tk · Virtual 480 × 320 display</p></div>
+<div class="totals {'fail' if count else 'pass'}"><b>{len(frames)-count} / {len(frames)} passed</b>
+<span>{count} with issues</span></div></div>
+<p>Captured from the app using simulated pads, screen taps and a controlled clock.
+Check readability by eye. The checks cover buttons, timer behaviour and the original screen pixels. Long scrambles can clip in the original layout.</p>
+{'<input type="checkbox" id="failures"><label for="failures">Show failures only</label>' if count else ''}
+<div class="grid">{''.join(cards)}</div></main></body></html>"""
+    (out / "index.html").write_text(page, encoding="utf-8")
+    if count:
+        (out / "last-failure.html").write_text(page, encoding="utf-8")
+    return count
+
+
+def run(action, ssh, target, out=BASE / "previews"):
+    if action not in ("preview", "screen"):
+        raise ValueError("Unknown preview mode")
+    data = bundle()
+    version = hashlib.sha256(data).hexdigest()[:12]
+    payload = str(len(data)).encode() + b"\n" + data
+    command = [*ssh]
+    if action == "screen":
+        command += ["-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{PORT}:127.0.0.1:{PORT}"]
+    remote = "cd ~/PiMatTimer && exec python3 -B -c " + shlex.quote(BOOT) + f" {action} {version}"
+    command.extend([target, remote])
+    print("Testing working copy", version, flush=True)
+    if action == "screen":
+        with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
+            try:
+                proc.stdin.write(payload)
+                proc.stdin.flush()
+                return proc.wait()
+            except KeyboardInterrupt:
+                proc.stdin.close()
+                return proc.wait()
+    reply = subprocess.run(command, input=payload, stdout=subprocess.PIPE, timeout=150, check=True)
+    frames = json.loads(reply.stdout)
+    failures = write_report(out, frames, version)
+    for frame in frames:
+        if frame["issues"]:
+            print(frame["name"], " / ".join(frame["issues"]))
+    print(f"{len(frames) - failures}/{len(frames)} frames passed", out / "index.html")
+    return int(bool(failures))

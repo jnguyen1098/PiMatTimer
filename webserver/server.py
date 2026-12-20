@@ -1,62 +1,59 @@
-from flask import Flask, render_template, send_file, request
-import datetime
-import socket
-import time
-import _thread
-import os
+"""LAN exports for the timer. Run in the timer process so exit stops the server."""
 
-app = Flask(__name__)
+from datetime import datetime
+from io import BytesIO
+from pathlib import Path
+from subprocess import CalledProcessError, TimeoutExpired, check_output
+from threading import Thread
+
+from flask import Flask, abort, render_template, send_file
+from werkzeug.serving import make_server
+
+app = Flask(__name__, static_folder=None)
+BASE = Path(__file__).resolve().parents[1]
+
+
 @app.route("/")
-def hello():
+def index():
+    return render_template(
+        "index.html", title="CubeTimer!", time=datetime.now().strftime("%Y-%m-%d %H:%M")
+    )
 
-    now = datetime.datetime.now()
-    timeString = now.strftime("%Y-%m-%d %H:%M")
-    templateData = {
-        'title' : 'CubeTimer!',
-        'time': timeString
-    }
-    return render_template('index.html', **templateData)
 
-@app.route("/solves3x3x3.txt")
-def download3():
-    path = "/home/pi/PiMatTimer/solves/solves3x3x3.txt"
-    return send_file(path, as_attachment=True)
-@app.route("/solves2x2x2.txt")
-def download2():
-    path = "/home/pi/PiMatTimer/solves/solves2x2x2.txt"
-    return send_file(path, as_attachment=True)
-@app.route("/solves4x4x4.txt")
-def download4():
-    path = "/home/pi/PiMatTimer/solves/solves4x4x4.txt"
-    return send_file(path, as_attachment=True)
-@app.route("/solves5x5x5.txt")
-def download5():
-    path = "/home/pi/PiMatTimer/solves/solves5x5x5.txt"
-    return send_file(path, as_attachment=True)
-@app.route("/solves6x6x6.txt")
-def download6():
-    path = "/home/pi/PiMatTimer/solves/solves6x6x6.txt"
-    return send_file(path, as_attachment=True)
-@app.route("/solves7x7x7.txt")
-def download7():
-    path = "/home/pi/PiMatTimer/solves/solves7x7x7.txt"
-    return send_file(path, as_attachment=True)
+@app.route("/solves<puzzle>.txt")
+def download(puzzle):
+    if puzzle not in {f"{n}x{n}x{n}" for n in range(2, 8)}:
+        abort(404)
+    try:
+        return send_file(BASE / "solves" / f"solves{puzzle}.txt", as_attachment=True)
+    except FileNotFoundError:
+        abort(404, "No solves yet for this puzzle.")
+
+
 @app.route("/screenshot")
 def screenshot():
-    path = "/home/pi/PiMatTimer/screenschot.png"
-    os.system("scrot " + path) 
-    return send_file(path, as_attachment=True)
+    try:
+        png = check_output(["scrot", "-"], timeout=5)
+    except (OSError, CalledProcessError, TimeoutExpired):
+        abort(503, "Screen capture requires scrot and an X11 display.")
+    return send_file(
+        BytesIO(png), mimetype="image/png", download_name="screenschot.png", as_attachment=True
+    )
 
-@app.route("/shutdown", methods=['GET'])
+
+@app.post("/shutdown")
 def shutdown():
-    shutdown_func = request.environ.get('werkzeug.server.shutdown')
-    if shutdown_func is None:
-        raise RuntimeError('Not running werkzeug')
-    shutdown_func()
+    app.config["SERVER"].shutdown()
     return "Shutting down..."
 
-def stop():
-    resp = request.get('http://0.0.0.0:8080/shutdown')
 
-if  __name__ == "__main__":
-    app.run(host='0.0.0.0', port=8080, debug=True)
+def start(address):
+    server = make_server(address, 8080, app, threaded=True)
+    app.config["SERVER"] = server
+    worker = Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    return worker
+
+
+if __name__ == "__main__":
+    start("0.0.0.0").join()
