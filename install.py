@@ -13,6 +13,12 @@ PIN = ""  # Set to the tested Git revision in the published installer.
 MODES = ("wired", "headless", "desktop")
 
 
+def git_command(*args):
+    # Nested release and submodule pack paths can exceed the Windows default.
+    config = ["-c", "core.longpaths=true"] if sys.platform == "win32" else []
+    return ["git", *config, *args]
+
+
 def run(*args):
     subprocess.run(args, check=True)
 
@@ -81,14 +87,16 @@ def checkout(mode, pin=""):
     if not destination.exists():
         with TemporaryDirectory(dir=destination.parent) as folder:
             clone = Path(folder) / "repo"
-            run("git", "clone", "--quiet", FORK + ".git", clone)
+            run(*git_command("clone", "--quiet", FORK + ".git", clone))
             if pin:
-                run("git", "-C", clone, "checkout", "--quiet", "--detach", pin)
+                run(*git_command("-C", clone, "checkout", "--quiet", "--detach", pin))
             clone.rename(destination)
 
     def git(*args):
         return subprocess.check_output(
-            ["git", "-C", destination, *args], text=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+            git_command("-C", destination, *args),
+            text=True,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         ).strip()
 
     if (

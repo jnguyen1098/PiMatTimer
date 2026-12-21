@@ -8,9 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from install import FORK, git_command
 from results import replace_bytes
-
-FORK = "https://github.com/jnguyen1098/PiMatTimer"
 
 
 @contextmanager
@@ -42,7 +41,7 @@ def exclusive(home):
 
 def git(repo, *args):
     return subprocess.check_output(
-        ["git", "-C", repo, *args], text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        git_command("-C", repo, *args), text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     ).rstrip()
 
 

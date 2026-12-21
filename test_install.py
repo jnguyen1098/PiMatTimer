@@ -52,6 +52,19 @@ class BootstrapTests(unittest.TestCase):
             store.deploy()
         self.assertIn((repo, "submodule", "update", "--init", "--recursive"), calls)
 
+    def test_windows_git_accepts_deep_paths_without_changing_global_config(self):
+        import install
+        from releases import git
+
+        with patch("sys.platform", "win32"), patch("subprocess.check_output", return_value="") as output:
+            git(self.home, "submodule", "update", "--init", "--recursive")
+            command = output.call_args.args[0]
+            self.assertEqual(command[:3], ["git", "-c", "core.longpaths=true"])
+            self.assertNotIn("--global", command)
+            self.assertEqual(install.git_command("clone")[:3], command[:3])
+        with patch("sys.platform", "linux"):
+            self.assertEqual(install.git_command("clone"), ["git", "clone"])
+
     def test_git_preserves_leading_space_on_a_healthy_pin(self):
         from releases import git
 

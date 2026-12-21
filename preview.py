@@ -28,6 +28,7 @@ FILES = (
     "results.py",
     "scrambles.py",
     "releases.py",
+    "install.py",
     "webserver/server.py",
     "webserver/templates/screen.html",
     "webserver/static/screen.css",
