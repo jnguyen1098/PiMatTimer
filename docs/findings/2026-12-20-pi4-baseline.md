@@ -122,4 +122,6 @@ These injected waits isolate the effect of a slow save. They cannot reproduce ev
 
 ## Physical comparison
 
+The [assembled Pi 3B+ reference](2026-12-21-pi3-baseline.md) records the original MHS display path, touch controller, header pins and power observations.
+
 Use the same Pi, storage, software, power supply and scripted input for each panel. Record panel ID, driver, SPI clock, framebuffer path and firmware flags. Film the input and pixels together, with frame rate recorded. Compare time to the first changed pixel and completed update across repeated trials, in both directions. Include an HDMI reference if available. A faster diagram or a higher desktop refresh rate alone does not identify the old Pi 4 panel bottleneck.
