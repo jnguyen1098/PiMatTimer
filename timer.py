@@ -37,6 +37,7 @@ class Stopwatch:
         )
         self.resources = str(BASE / "resources") + "/"
         self.on_timer = True
+        self._pending_menu = None
         self.next_paint = 0
         self.inspection_value = None
         self.last_result = "0.00"
@@ -243,6 +244,8 @@ class Stopwatch:
                 self.session.edge(pad, pressed, timestamp)
                 if prior != self.session.timer.state:
                     self.refresh()
+            if self.session.saving:
+                self._check_saves()
             now = monotonic_ns()
             timer = self.session.timer
             prior = timer.state
@@ -265,6 +268,18 @@ class Stopwatch:
                 delay = min(8, max(1, (self.next_paint - monotonic_ns() + 999_999) // 1_000_000))
             self._tick = self.root.after(delay, self.check_input)
 
+    def _check_saves(self):
+        moves = self.session.scramble
+        if not self.session.poll_saves():
+            return
+        self.update_averages()
+        if moves != self.session.scramble:
+            self.show_scramble()
+        if self._pending_menu:
+            action, self._pending_menu = self._pending_menu, None
+            self.on_timer = True
+            action()
+
     def refresh(self):
         timer = self.session.timer
         if timer.state == "armed":
@@ -281,9 +296,6 @@ class Stopwatch:
         elif timer.state == "stopped":
             self.last_result = format_time(timer.result)
             self.display.config(text=self.last_result, foreground="red")
-            if self.session.warning:
-                print(self.session.warning, file=sys.stderr)
-            self.update_averages()
             self.show_scramble()
             self.view_timer()
         elif timer.state == "idle":
@@ -294,16 +306,21 @@ class Stopwatch:
                        self.settingsButton, self.scrambleImage, self.recordButton):
             widget.place_forget()
 
-    def open_menu(self):
+    def open_menu(self, action):
         if not self.on_timer or not self.session.idle:
             return False
         self.on_timer = False
+        if self.session.saving:
+            # Honour the tap once the writer gives back the history. Don't block Tk
+            # or let a delete, puzzle switch or power command overtake an append.
+            self._pending_menu = action
+            return False
         self.hide_timer()
         self.display.place_forget()
         return True
 
     def view_solves(self):
-        if not self.open_menu():
+        if not self.open_menu(self.view_solves):
             return
         self.solvesList.pack(side=tk.LEFT, anchor=tk.NW, fill=tk.X)
         self.scrollbar.pack(side=tk.RIGHT, fill=tk.BOTH)
@@ -380,7 +397,7 @@ class Stopwatch:
         self.ao12Record.place_forget()
 
     def view_settings(self):
-        if not self.open_menu():
+        if not self.open_menu(self.view_settings):
             return
         self.exitButton.place(relx=0.28, rely=0.92, anchor="center")
         self.sleepButton.place(relx=0.45, rely=0.92, anchor="center")
@@ -395,7 +412,7 @@ class Stopwatch:
         self.bar.place(relx=0, rely=0.82, anchor=tk.W)
 
     def view_records(self):
-        if not self.open_menu():
+        if not self.open_menu(self.view_records):
             return
         self.backButton.place(relx=0.5, rely=0.92, anchor="center")
         self.pbImage.place(anchor=tk.NW)
@@ -459,6 +476,8 @@ class Stopwatch:
         self.root.after(1000, call, ["xset", "s", "0"])
 
     def exit(self):
+        # A deferred bound method would retain this window until cyclic GC.
+        self._pending_menu = None
         self.root.after_cancel(self._tick)
         if getattr(self, "_retry", None):
             self.root.after_cancel(self._retry)
@@ -469,6 +488,7 @@ class Stopwatch:
 
     def shutdown(self):
         if not self.keyboard:
+            self.session.flush()
             call(["systemctl", "poweroff"])
 
 

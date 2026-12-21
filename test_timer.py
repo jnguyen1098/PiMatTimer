@@ -196,6 +196,35 @@ class ScrambleTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_shutdown_waits_for_confirmed_solves_before_requesting_poweroff(self):
+        from tempfile import TemporaryDirectory
+
+        from practice import Practice
+        from timer import Stopwatch
+
+        with TemporaryDirectory() as temp, patch("timer.call") as power:
+            game = Stopwatch.__new__(Stopwatch)
+            game.keyboard = False
+            game.session = Practice(temp, live=False)
+            moves = game.session.scramble
+            observed = []
+
+            def at_poweroff(command):
+                self.assertFalse(game.session.saving)
+                observed.append(game.session.history.path.read_bytes())
+
+            power.side_effect = at_poweroff
+            try:
+                for i, down in enumerate((True, False, True, False)):
+                    for pad in (0, 1):
+                        game.session.edge(pad, down, i * 1_230_000_000)
+                self.assertTrue(game.session.saving)
+                game.shutdown()
+            finally:
+                game.session.close()
+            power.assert_called_once_with(["systemctl", "poweroff"])
+            self.assertEqual(observed, [f"1.23 - {moves}\n".encode()])
+
     def test_delayed_gui_saves_timestamped_solve_and_original_scramble(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -224,7 +253,12 @@ class IntegrationTests(unittest.TestCase):
             game.display = Mock()
             game.display.cget.return_value = "12.00"
             game.refresh = Mock()
-            game.check_input()
+            game.update_averages = Mock()
+            game._pending_menu = None
+            try:
+                game.check_input()
+            finally:
+                game.session.close()
             self.assertEqual(game.session.history.path.read_bytes(), b"12.49 - R U R'\n")
             game.display.cget.assert_not_called()
             self.assertEqual(game.session.scramble, "F B")

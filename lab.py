@@ -72,16 +72,15 @@ def edge_to_pixels(mat, phase, rgb, down, trial):
 
 
 def stop_breakdown(stops, writes):
-    """Match each storage wait to its own frame. The budget still uses full wall time."""
-    if not stops or len(stops) != len(writes):
+    """Storage and drawing overlap. Never subtract one duration from the other."""
+    if not stops or len(stops) != len(writes) or not all(writes):
         raise ValueError("Missing storage timings")
+    if any(not math.isfinite(ms) or ms <= 0 for row in writes for ms in row):
+        raise ValueError("Invalid storage timings")
     waits = [sum(row) for row in writes]
-    outside = [total - wait for total, wait in zip(stops, waits)]
-    if min(outside) < 0:
-        raise ValueError("Storage interval exceeds stop time")
     return {
         "fsync_at_slowest_ms": round(waits[stops.index(max(stops))], 3),
-        "max_outside_fsync_ms": round(max(outside), 3),
+        "max_fsync_ms": round(max(waits), 3),
     }
 
 
@@ -124,18 +123,20 @@ def measure():
     ):
         storage = filesystem(fixture)
         for trial in range(profile["samples"] + 1):
+            syncs.clear()
             for phase, color, down in (
                 ("armed", (0, 128, 0), True),
                 ("running", (0, 0, 0), False),
                 ("stopped", (255, 0, 0), True),
                 ("idle", (0, 0, 0), False),
             ):
-                syncs.clear()
                 duration = edge_to_pixels(mat, phase, color, down, trial)
                 if trial:  # One complete warm-up solve.
                     samples[phase].append(duration)
-                    if phase == "stopped":
-                        stop_writes.append(syncs.copy())
+            # Keep both the stop and release measurements independent of storage.
+            mat.wait_for_saves()
+            if trial:
+                stop_writes.append(syncs.copy())
         if len(mat.app.session.history.entries) != profile["samples"] + 1:
             raise RuntimeError("Latency trials lost a solve")
     result = assess(samples, profile)
@@ -311,6 +312,7 @@ def replay(script):
                     mat.pump()
                     if mat.closed:
                         raise ValueError("Timer closed during replay")
+                    mat.wait_for_saves()
                     outcome = dict(
                         state=mat.state,
                         digits=str(mat.app.display.cget("text")),

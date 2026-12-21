@@ -44,15 +44,18 @@ class Controls(unittest.TestCase):
                 load_scenario(name)
         self.assertGreater(len(load_scenario("inspection")["events"]), 5)
 
-    def test_report_attributes_slow_saves_without_discounting_the_stall(self):
+    def test_report_pairs_overlapping_writes_without_discounting_a_slow_frame(self):
         from lab import stop_breakdown
 
-        row = stop_breakdown([50.0, 278.4], [[10.0], [265.0, 8.9]])
-        self.assertEqual(row, {"fsync_at_slowest_ms": 273.9, "max_outside_fsync_ms": 40.0})
-        with self.assertRaises(ValueError):
-            stop_breakdown([10.0], [])
-        with self.assertRaises(ValueError):
-            stop_breakdown([10.0], [[11.0]])
+        row = stop_breakdown([12.0, 278.4], [[310.0, 5.0], [265.0, 8.9]])
+        self.assertEqual(row, {"fsync_at_slowest_ms": 273.9, "max_fsync_ms": 315.0})
+        bad_rows: list[list[list[float]]] = [[], [[]], [[-1.0]], [[float("nan")]]]
+        for invalid in bad_rows:
+            with self.subTest(writes=invalid), self.assertRaises(ValueError):
+                stop_breakdown([10.0], invalid)
+        samples = {phase: [10.0] * 30 for phase in ("armed", "running", "stopped", "idle")}
+        samples["stopped"][-1] = 278.4
+        self.assertFalse(assess(samples, profile_for("Raspberry Pi 4 Model B"))["ok"])
 
     def test_safe_deterministic_offsets(self):
         from lab import Recorder
@@ -73,6 +76,98 @@ class Controls(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("PIMAT_TEST_DISPLAY") == "1", "use isolated Xvfb")
 class LabTests(unittest.TestCase):
+    def test_stop_and_release_repaint_before_each_sync_can_finish(self):
+        """The writer cannot proceed until both frames have actually reached Xvfb."""
+        from threading import Event
+
+        from lab import edge_to_pixels
+        from miniscreen import virtual_mat
+
+        real_sync = os.fsync
+        for held in (1, 2):
+            with self.subTest(sync=held), TemporaryDirectory() as temp:
+                entered, release, timed_out = Event(), Event(), Event()
+                calls = []
+
+                def gated_sync(fd):
+                    calls.append(fd)
+                    if len(calls) == held:
+                        entered.set()
+                        if not release.wait(1.5):
+                            timed_out.set()
+                    real_sync(fd)
+
+                now = 0
+                with virtual_mat(lambda: now, solves=Path(temp)) as mat:
+                    session = mat.app.session
+                    moves = session.scramble
+                    edge_to_pixels(mat, "armed", (0, 128, 0), True, 1)
+                    now += 100_000_000
+                    edge_to_pixels(mat, "running", (0, 0, 0), False, 1)
+                    now += 1_234_000_000
+                    with patch.object(os, "fsync", gated_sync):
+                        try:
+                            edge_to_pixels(mat, "stopped", (255, 0, 0), True, 1)
+                            self.assertTrue(entered.wait(1), "Storage was never asked to sync")
+                            self.assertFalse(timed_out.is_set(), "The stop frame waited for fsync")
+                            self.assertEqual(mat.app.display.cget("text"), "1.23")
+                            if held == 1:
+                                self.assertFalse(session.history.entries)
+                            now += 100_000_000
+                            edge_to_pixels(mat, "idle", (0, 0, 0), False, 1)
+                            self.assertEqual(mat.app.display.cget("text"), "1.23")
+                            self.assertFalse(timed_out.is_set(), "The display waited for fsync")
+                        finally:
+                            release.set()
+                            mat.wait_for_saves()
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(session.history.path.read_bytes(), f"1.23 - {moves}\n".encode())
+                self.assertEqual([s.value for s in session.history.entries], [123])
+
+    def test_pending_solve_preserves_menu_tap_and_defers_deletion(self):
+        from threading import Event
+
+        from miniscreen import virtual_mat
+
+        now = 0
+        real_sync = os.fsync
+        started, release, timed_out = Event(), Event(), Event()
+
+        def block(fd):
+            started.set()
+            if not release.wait(2):
+                timed_out.set()
+            real_sync(fd)
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "solves3x3x3.txt"
+            original = b"1.23 - U R\n" * 4
+            path.write_bytes(original)
+            with virtual_mat(lambda: now, solves=Path(temp)) as mat:
+                app = mat.app
+                with patch.object(os, "fsync", block):
+                    try:
+                        for held in (True, False, True, False):
+                            for index in (0, 1):
+                                mat.pad(index, held)
+                            mat.pump()
+                            now += 1_230_000_000
+                        self.assertTrue(started.wait(1))
+                        self.assertEqual(app.ao5Label.cget("text"), "ao5: ")
+                        mat.touch_button("Solves")
+                        self.assertFalse(app.removeSelected.winfo_ismapped())
+                        self.assertFalse(timed_out.is_set())
+                    finally:
+                        release.set()
+                    mat.wait_for_saves()
+                self.assertTrue(app.removeSelected.winfo_ismapped())
+                self.assertEqual(app.ao5Label.cget("text"), "ao5: 1.23")
+                self.assertEqual(app.solvesList.get(0), "  5) 1.23")
+                app.solvesList.selection_set(0)
+                app.removeSelected.invoke()
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(app.ao5Label.cget("text"), "ao5: ")
+
     def test_real_clock_from_mock_gpio_to_visible_digits(self):
         from lab import measure
 
@@ -82,7 +177,7 @@ class LabTests(unittest.TestCase):
         self.assertEqual(self.latency["release_storage"], bool(os.getenv("PIMAT_LATENCY_PARENT")))
         writes = self.latency["stop_fsync_ms"]
         self.assertEqual(len(writes), self.latency["profile"]["samples"])
-        self.assertTrue(all(sum(row) > 0 for row in writes))
+        self.assertTrue(all(len(row) == 2 and min(row) > 0 for row in writes))
 
     def test_delayed_arm_is_visible_to_the_real_clock_probe(self):
         from time import sleep
@@ -160,6 +255,7 @@ class LabTests(unittest.TestCase):
                         mat.pad(1, down)
                         mat.pump()
                         now += 1_234_000_000
+                mat.wait_for_saves()
                 history = mat.app.session.history
                 self.assertEqual([s.value for s in history.entries], [123, 123])
                 raw = history.path.read_bytes().splitlines(keepends=True)

@@ -106,6 +106,20 @@ In a separate test we paused for 250 ms before syncing either the solve or the s
 
 The storage path can stall independently of the timer. Waiting on the display thread makes the stall visible. The tests cannot distinguish filesystem activity from the card's internal behavior or establish a faulty card. They measure stop feedback on the spare board. Continuous redraw and the old physical screen need separate measurements.
 
+### Moving the save off the display thread
+
+We repeated the stop test with one ordered background writer. On the spare Pi 4, mock pad events described 1.234 seconds of solving. For each trial we checked the red digits, released both pads and checked the black digits on the 480×320 Xvfb display. The worker waited before the selected sync and still called the real `fsync` on the ext4 release drive. Each injected delay covered all three cases across the group — saving with a prefetched scramble, saving with a stored scramble and syncing the stored scramble position.
+
+| Extra wait on one sync | Trials | Stop to red digits | Slowest release to black digits |
+| --- | ---: | ---: | ---: |
+| None | 8 | 9.84–26.09 ms | 12.69 ms |
+| 250 ms | 9 | 9.21–21.08 ms | 13.21 ms |
+| 1,544 ms | 3 | 8.93–16.99 ms | 11.51 ms |
+
+Both frames arrived before the delayed sync finished in all 12 affected trials. All 20 solves reopened as 1.23 seconds and the file matched the expected times and scramble lines byte for byte. The display and storage now overlap. A red result confirms the captured time. Durability still depends on the write completing. Exit waits for the queue to drain.
+
+These injected waits isolate the effect of a slow save. They cannot reproduce every side effect of a busy card or measure physical LCD response. The [blocked-write test](../../test_lab.py) holds each sync until the display responds, so a fast machine can also catch the original freeze.
+
 ## Physical comparison
 
 Use the same Pi, storage, software, power supply and scripted input for each panel. Record panel ID, driver, SPI clock, framebuffer path and firmware flags. Film the input and pixels together, with frame rate recorded. Compare time to the first changed pixel and completed update across repeated trials, in both directions. Include an HDMI reference if available. A faster diagram or a higher desktop refresh rate alone does not identify the old Pi 4 panel bottleneck.

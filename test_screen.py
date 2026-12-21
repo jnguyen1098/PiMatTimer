@@ -118,6 +118,46 @@ class ScreenChecks(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("PIMAT_TEST_DISPLAY") == "1", "use isolated Xvfb")
 class PhysicalLayoutTests(unittest.TestCase):
+    def test_preview_releases_tk_objects_on_the_display_thread(self):
+        """A write can trigger cyclic GC on a worker. Tk objects cannot die there."""
+        import gc
+        import weakref
+
+        from miniscreen import virtual_mat
+
+        def open_and_close(menu_pending, folder):
+            with virtual_mat(solves=folder) as mat:
+                moves = mat.app.session.scramble
+                if menu_pending:
+                    # Request the menu in the same tick, before Tk collects the save.
+                    for i, held in enumerate((True, False, True, False)):
+                        for pad in (0, 1):
+                            mat.app.session.edge(pad, held, i * 1_000_000_000)
+                    mat.app.view_solves()
+                    self.assertTrue(mat.app.session.saving)
+                refs = {
+                    "window": weakref.ref(mat.root),
+                    "image": weakref.ref(mat.app.logoImage),
+                    "variable": weakref.ref(mat.app.selectedCube),
+                }
+            if menu_pending:
+                self.assertEqual((folder / "solves3x3x3.txt").read_bytes(), f"1.00 - {moves}\n".encode())
+            return refs
+
+        enabled = gc.isenabled()
+        try:
+            gc.disable()
+            retained: list[tuple[bool, str]] = []
+            for pending in (False, True):
+                with TemporaryDirectory() as folder:
+                    refs = open_and_close(pending, Path(folder))
+                retained.extend((pending, name) for name, ref in refs.items() if ref() is not None)
+        finally:
+            gc.collect()
+            if enabled:
+                gc.enable()
+        self.assertEqual(retained, [])
+
     def test_simulated_device_actions_and_exit_are_contained(self):
         from unittest.mock import patch
 

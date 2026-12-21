@@ -9,9 +9,16 @@ The timer is a Tk application with two physical pads. The live browser preview s
 | Pad contact | `timing.py` · `PadEvents` | A GPIO callback timestamps the edge before the GUI drains it. Keyboard events use the same queue. |
 | State transition | `timing.py` · `PadTimer` | Both hands arm, releasing both starts timing, both down stops, releasing both resets. Inspection displays 15 through 0 and supports an early start. |
 | Result | `practice.py` · `Practice` and `History` | Save the scramble just solved. Duration is rounded once to hundredths from the event times. History retains raw lines and handles ties by row. |
+| Background save | `practice.py` · `Practice._queue_save` and `_save` | Queue the captured result, moves and next settings in order. Tk can draw, release the pads and time another solve during a storage wait. |
 | Next puzzle | `scrambles.py`, `imagegen.py` | One Node worker prefetches moves using the pinned submodule. Read-only reserves work offline. Render the 3×3 diagram in memory. |
 | Display | `timer.py` · `Stopwatch` | Tk owns widgets and drawing. Test screen size, button targets, readouts and colors through the app. |
 | Statistics and export | `results.py`, `webserver/server.py` | Compute with integer times. Export the original text records over the wired timer's LAN page. |
+
+### What the red result means
+
+The digits show the time captured at the pads. A single writer appends the solve, flushes it and calls `fsync`. Only then can it replace changed settings. The Node scrambler has its own worker. The storage worker never touches Tk or reads live timer state.
+
+Tk polls for completion on its usual input tick. While the writer owns the history, averages keep their last confirmed values. A tap on a menu waits its turn so a delete, puzzle change or shutdown cannot race the append. Exit drains queued saves. A failed sync produces a warning and no automatic retry because the file may already contain the new line. A settings error leaves a confirmed solve intact. A sudden loss of power can still interrupt an unfinished write.
 
 ## Keep storage separate
 

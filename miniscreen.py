@@ -54,6 +54,8 @@ class Mat:
     def destroyed(self, event):
         if event.widget is self.root:
             self.closed = True
+            # Break root -> bound error handler -> mat -> root on the Tk thread.
+            del self.root.report_callback_exception
 
     @property
     def state(self):
@@ -77,6 +79,16 @@ class Mat:
             pin = self.pins[index]
             pin.drive_low() if pressed else pin.drive_high()
             self.down[index] = pressed
+
+    def wait_for_saves(self):
+        """Settle a disposable history without bypassing the real Tk completion path."""
+        deadline = monotonic() + 10
+        while self.app.session.saving:
+            if self.closed or monotonic() >= deadline:
+                raise RuntimeError("Timer did not finish saving")
+            self.pump(0.002)
+        if self.app.session.warning:
+            raise RuntimeError(self.app.session.warning)
 
     def tap(self, x, y):
         target = self.root.winfo_containing(x, y)
@@ -154,6 +166,7 @@ class Mat:
 
     def snapshot(self, name, title, expected, reading=None):
         self.pump()
+        self.wait_for_saves()
         boxes, issues = self.layout()
         image, data = self.capture()
         actual = self.app.session.timer.state
@@ -198,7 +211,9 @@ def virtual_mat(clock=None, *, solves=None, resources=None):
         patch.object(timer.Stopwatch, "shutdown", lambda self: None),
         patch.object(timer, "monotonic_ns", clock or timer.monotonic_ns),
     ):
-        network.socket.side_effect = OSError("No exports in preview")
+        # Reusing an exception instance keeps its traceback and the whole Tk app
+        # alive until cyclic GC, which can run on a storage or HTTP thread.
+        network.socket.side_effect = OSError
         session = Practice(solves or folder, resources or BASE / "resources", live=False)
         app = timer.Stopwatch(keyboard=False, session=session)
         try:

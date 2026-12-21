@@ -52,7 +52,11 @@ The command prints JSON and returns a nonzero status on failure. Read the report
 | `replay.json`, `replay.html`, `events.jsonl` | Most recent scenario outcome, checkpoint frames and ordered input, state, display, save and scramble events |
 | `latency.json` and `performance.jsonl` | Most recent standalone measurement and append-only history of latency runs, including failed samples and the board snapshot |
 
-Compare timing rows from the same profile, filesystem and test method. The spare Pi uses an empty temporary directory on the release drive. Linux CI uses the builder's temporary storage. Each entry in `stop_fsync_ms` lists the actual storage waits for the corresponding `samples_ms.stopped` measurement. The maximum and percentile limits apply to the full stop time. See [the paired measurements](findings/2026-12-20-pi4-baseline.md#delay-between-the-pads-and-the-virtual-display). Check the maximum and the 95th percentile of each phase, the before/after power flags and the temperature. A fast virtual result leaves the physical display path unmeasured.
+Compare timing rows from the same profile, filesystem and test method. The spare Pi uses an empty temporary directory on the release drive. Linux CI uses the builder's temporary storage. Check the maximum and the 95th percentile of each phase, the before/after power flags and the temperature. A fast virtual result leaves the physical display path unmeasured.
+
+Each `stop_fsync_ms` row belongs to the same trial as its `samples_ms.stopped` entry. The harness measures visible stop and release pixels before waiting for that trial's writes to finish. `fsync_at_slowest_ms` sums the syncs paired with the slowest visible stop. `max_fsync_ms` is the largest such sum across all trials. The writes overlap drawing and can take longer than the frame. The limits apply to the full time from the pad to visible digits. Older [synchronous measurements](findings/2026-12-20-pi4-baseline.md#why-the-result-can-appear-late) reported time outside the syncs by subtraction.
+
+The blocked-write test in `test_lab.py` holds each sync in turn until Xvfb shows the red result and the black digits after release. A safety timeout fails the test if drawing waits for storage. The test then checks the actual file.
 
 ## Release checks
 

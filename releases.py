@@ -176,6 +176,8 @@ with virtual_mat(lambda: now) as mat:
         mat.pad(1, down)
         mat.pump()
         now += 1_230_000_000
+    if hasattr(mat, "wait_for_saves"):
+        mat.wait_for_saves()
     image, _ = mat.capture()
     entries = mat.app.session.history.entries
     if mat.state != "idle" or image.size != (480, 320) or [s.value for s in entries] != [123]:

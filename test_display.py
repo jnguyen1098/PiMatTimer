@@ -51,6 +51,7 @@ class DisplayTests(unittest.TestCase):
         self.keys(True)
         self.keys(False)
         self.assertTrue(session.idle)
+        session.flush()
         self.assertEqual([row.scramble for row in session.history.entries], [start_scramble.strip()])
         self.assertNotEqual(self.game.display.cget("text"), "0.00")
         for page in (self.game.view_settings, self.game.view_records, self.game.view_solves):
