@@ -86,6 +86,26 @@ The release check for `edfdfa4` on the spare Pi 4 caught an intermittent delay o
 
 The same candidate and card then passed three idle batches of 30 stops, with maxima of 31.53, 31.74 and 31.56 ms. The board reported no throttling or undervoltage since boot. The inspected kernel log showed no SD I/O error. This establishes a storage wait on the spare Pi. It does not establish what triggered it, whether the card is faulty or what slowed the original dismantled build. Retain both the slow and fast results when comparing future changes.
 
+### Why the result can appear late
+
+On the same headless Pi 4 at `f24361a`, the timer captured the stop time from the pad event and waited for the solve file to sync before drawing the red digits. A prefetched scramble needed one sync. Using a stored scramble added a second sync for the saved position. The standard latency test uses stored scrambles.
+
+We rotated those two paths and a separate 64-byte append on the same ext4 card. The test staged a temporary copy of the release without selecting it. The table gives the slowest time from the second pad edge to visible red digits in Xvfb, excluding warm-ups.
+
+| Phase | Stops per path | Prefetched scramble | Stored scramble |
+| --- | ---: | ---: | ---: |
+| Idle | 36 | 31.26 ms | 36.59 ms |
+| During staging | 75 | 32.24 ms | 97.05 ms |
+| After staging | 60 | 25.69 ms | 273.49 ms |
+
+The 273.49 ms stop spent 253.77 ms syncing the solve and 5.91 ms syncing the settings. The device recorded about 5 MiB of writes during the first wait. The earlier 1,556 ms stop had only a combined measurement, so we cannot assign that delay to either file.
+
+A second trial used a plain Python process with no timer or display loop. Each write appended 64 bytes, flushed and called `fsync`. The slowest of 100 idle writes took 7.53 ms. After another temporary release build, four of 900 took over 200 ms. The slowest took 422.92 ms, including 422.78 ms in `fsync`. These delays coincided with several MiB of device writes. The counters cover the whole card and cannot identify the writer. Firmware flags remained clear and the boot log showed no matching storage errors.
+
+In a separate test we paused for 250 ms before syncing either the solve or the settings, one at a time. Red digits appeared in 275–291 ms with the pause and 25–35 ms without it. All 15 simulated 1.234-second solves reopened as 1.23 seconds, including the single-sync cases. Skipping the settings write alone cannot prevent a slow solve save from delaying the display.
+
+The storage path can stall independently of the timer. Waiting on the display thread makes the stall visible. The tests cannot distinguish filesystem activity from the card's internal behavior or establish a faulty card. They measure stop feedback on the spare board. Continuous redraw and the old physical screen need separate measurements.
+
 ## Physical comparison
 
 Use the same Pi, storage, software, power supply and scripted input for each panel. Record panel ID, driver, SPI clock, framebuffer path and firmware flags. Film the input and pixels together, with frame rate recorded. Compare time to the first changed pixel and completed update across repeated trials, in both directions. Include an HDMI reference if available. A faster diagram or a higher desktop refresh rate alone does not identify the old Pi 4 panel bottleneck.
