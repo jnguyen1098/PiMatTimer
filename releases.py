@@ -43,13 +43,27 @@ def exclusive(home):
 def git(repo, *args):
     return subprocess.check_output(
         ["git", "-C", repo, *args], text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    ).strip()
+    ).rstrip()
 
 
 def revision(value):
     if not re.fullmatch(r"[a-f0-9]{40}", value):
         raise ValueError("Invalid release revision")
     return value
+
+
+def ensure_solver(repo):
+    """A plain clone has an empty module even when its separate release is complete."""
+    if not (repo / ".gitmodules").is_file():
+        return
+    status = git(repo, "submodule", "status", "--recursive")
+    if any(line.startswith(("+", "U")) for line in status.splitlines()):
+        raise ValueError("Scrambler differs from the pinned revision. Check the submodule first.")
+    if any(line.startswith("-") for line in status.splitlines()):
+        git(repo, "submodule", "update", "--init", "--recursive")
+        status = git(repo, "submodule", "status", "--recursive")
+    if not status or any(not line.startswith(" ") for line in status.splitlines()):
+        raise ValueError("Missing pinned scrambler. Check the checkout and network.")
 
 
 class Releases:
@@ -69,7 +83,8 @@ class Releases:
 
     def paths(self, commit):
         folder = self.home / "releases" / revision(commit)
-        return folder / "app", folder / "venv" / "bin" / "python"
+        binary = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        return folder / "app", folder / "venv" / binary
 
     def fetch(self):
         if git(self.repo, "remote", "get-url", "origin").removesuffix(".git") != FORK:
@@ -222,13 +237,17 @@ with virtual_mat(lambda: now) as mat:
 
     def deploy(self):
         with exclusive(self.home):
-            current, previous = self.read()
-            candidate = self.fetch()
-            if current and candidate != current:
-                git(self.repo, "merge-base", "--is-ancestor", current, candidate)
-            if candidate not in (current, previous):
-                self.prepare(candidate)
-            self._switch(candidate, current)
+            self.install(self.fetch())
+
+    def install(self, candidate):
+        """Prepare and select an exact revision while the caller holds the writer lock."""
+        current, previous = self.read()
+        ensure_solver(self.repo)
+        if current and candidate != current:
+            git(self.repo, "merge-base", "--is-ancestor", current, candidate)
+        if candidate not in (current, previous):
+            self.prepare(candidate)
+        self._switch(candidate, current)
 
     def rollback(self):
         with exclusive(self.home):

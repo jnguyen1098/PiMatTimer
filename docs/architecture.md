@@ -24,13 +24,21 @@ Tk polls for completion on its usual input tick. While the writer owns the histo
 
 | Mode | Location | Hardware and network access |
 | --- | --- | --- |
-| Wired timer | Checkout `solves/` and `resources/settings.txt` | GPIO19 and GPIO26, display, LAN exports on port 8080 |
-| Keyboard practice | User data directory under `PiMatTimer/solves/` | Desktop Tk only |
+| Wired timer | `wired/data/<id>/solves/` and `wired/data/<id>/resources/` | GPIO19 and GPIO26, display, LAN exports on port 8080 |
+| Keyboard practice | `desktop/data/<id>/` with the same internal layout | Desktop Tk only |
 | Automated tests and live preview | Temporary histories, removed on exit | Xvfb, mock pins, no physical power commands. The preview listens only on loopback via SSH. |
-| Development Pi releases | `~/.local/share/PiMatTimer/releases/<commit>/` and `active.txt` under the same application directory | Separate code and virtual environment per release. The management checkout supplies Git history. |
-| Developer evidence | Ignored `previews/` in the development checkout | HTML, PNG, JSON and JSONL stay on the machine running the command. |
+| Development Pi releases | `releases/<commit>/` and `active.txt` | Separate code and virtual environment per release. The management checkout supplies Git history. |
+| Developer evidence | Ignored `previews/` in the development checkout | HTML, PNG, JSON, JSONL and packaged installers stay local until explicitly shared. |
 
-The application data directory follows `XDG_DATA_HOME` on Linux and `LOCALAPPDATA` on Windows. The selection file contains the active commit and optionally the previous one. Changing it leaves the original wired checkout and its settings alone.
+Paths for installed profiles are relative to the user's data directory, normally `~/.local/share/PiMatTimer/` or `%LOCALAPPDATA%\PiMatTimer\`. On Linux, `XDG_DATA_HOME` overrides `~/.local/share`. Every installed timer takes an exclusive profile lock before opening its data. Backups, migration, restore, updates and rollback take that same lock.
+
+### Trace an installation
+
+1. `install.py` is the standalone, standard-library bootstrap. It checks prerequisites, confirms changes and obtains a clean management checkout from the fork. Wired and desktop use `<profile>/checkout/`. Headless retains `~/PiMatTimer` so the SSH commands keep working.
+2. `installation.py` and `releases.py` prepare `releases/<commit>/app` and `venv` under the selected profile. Headless uses the data root as its profile. `active.txt` records one current revision and optionally one previous revision. The full checkout supplies the historical UI for verification. Each installation tests the chosen interpreter with disposable data before returning success.
+3. The copied `bin/launcher.py` resolves the active revision on every start. Management commands use the bootstrap interpreter. `run-timer` defaults to wired, then keyboard. Headless has no timer window or autostart. Only wired setup can write `timer.desktop`. Changed launchers require confirmation and go into a separate `backups/launchers-*.zip` before replacement.
+4. `storage.py` selects a complete version through `current-data.txt`. Each version holds all six reserve files, raw solves and settings including byte offsets. The first import leaves the original folder intact. The wired LAN server receives the active session's solve directory explicitly. The headless preview uses temporary histories.
+5. Before a data switch, the library verifies the backup's profile, allowed filenames, manifest and SHA-256 hashes. It stages the restored contents in a new directory, checks the bytes and changes a single pointer. A software rollback leaves that pointer alone. On a power interruption inspect both selection files before restarting. Keep a copy of the ZIP away from the device.
 
 ## Check an unpublished change
 

@@ -299,10 +299,11 @@ class InstallTests(unittest.TestCase):
         from pathlib import Path
 
         root = Path(__file__).parent
-        install = (root / "install.sh").read_text()
+        wrapper = (root / "install.sh").read_text()
+        self.assertIn('exec python3 -B "$here/install.py" "$@"', wrapper)
+        install = wrapper + (root / "install.py").read_text() + (root / "installation.py").read_text()
         self.assertIn("github.com/jnguyen1098/PiMatTimer", install)
         self.assertIn("venv", install)
-        self.assertIn('"$python" -B manage.py check live', install)
         for unwanted in (
             "--break-system-packages",
             "config --global",
@@ -350,10 +351,11 @@ class InstallTests(unittest.TestCase):
 
         game = Stopwatch.__new__(Stopwatch)
         game.ipLabel = Mock()
+        game.session = Mock(solves="active-session")
         with patch("timer.socket.socket") as sock, patch("timer.server.start") as start:
             sock.return_value.__enter__.return_value.getsockname.return_value = ("192.0.2.10", 0)
             game.connect_webserver(False)
-            start.assert_called_once_with("192.0.2.10")
+            start.assert_called_once_with("192.0.2.10", "active-session")
         game.ipLabel.config.assert_called_with(
             text="Visit http://192.0.2.10:8080\non your PC to export your solves"
         )
@@ -363,6 +365,7 @@ class InstallTests(unittest.TestCase):
 
         game = Stopwatch.__new__(Stopwatch)
         game.ipLabel = Mock()
+        game.session = Mock(solves="active-session")
         with (
             patch("timer.socket.socket"),
             patch("timer.server.make_server", side_effect=SystemExit(1)),

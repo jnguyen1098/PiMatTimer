@@ -22,6 +22,7 @@ FILES = (
     "lab.py",
     "timer.py",
     "practice.py",
+    "storage.py",
     "timing.py",
     "imagegen.py",
     "results.py",

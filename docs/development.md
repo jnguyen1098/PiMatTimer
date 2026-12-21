@@ -1,0 +1,91 @@
+# Developing PiMatTimer
+
+Start with [the agent guide](../AGENTS.md), [the architecture](architecture.md), [the decisions](decisions.md) and [the test setup](ci.md). Use Python 3.13 and the [pinned development tools](../requirements-dev.txt) for full verification. On Windows, use `py`. On Linux, substitute `python3`.
+
+| Command | Result |
+| --- | --- |
+| `py manage.py doctor` | Check the current environment, historical reference and scrambler. Add `pi` for the spare board and deployment drift. |
+| `py manage.py prepare` | Install the matching headless Chromium browser for this user. |
+| `py manage.py check` | Run quick tests with disposable data. |
+| `py manage.py verify changes` | Test the same unpublished files on the computer and spare Pi. Read `previews/verification.json` and open `previews/index.html`. |
+| `python3 manage.py ci` | Run every check on a Linux machine with a virtual display and Chromium. No Pi required. |
+| `py manage.py latency` | Collect 30 real-clock samples per transition. Compare earlier rows in `previews/performance.jsonl` for the same [board profile](../hardware/profiles.json). |
+
+## Preview the mini screen before deployment
+
+Use the headless Pi setup below for a live view of the actual Tk window without an attached LCD. Both commands run from the development checkout. These examples use `py` on Windows and `python3` on Linux.
+
+| Command | What to look for |
+| --- | --- |
+| `py manage.py screen` | Open [the live mini screen](http://127.0.0.1:18766/) while the command runs. Tap the image to operate Tk, use F and J or both virtual pads, and check the readout as you stop and reset. |
+| `py manage.py preview` | Open `previews/index.html` on the computer. This runs a repeatable walkthrough and returns a nonzero exit code if any frame fails. A successful rerun preserves the preceding `previews/last-failure.html`. |
+
+The live page shows the unscaled 480×320 framebuffer when space permits. Narrow screens scale it down and map taps back to the original coordinates. **Save PNG** downloads the latest source frame. **Record clip** records just the display in a compatible browser such as Chromium. Stop recording and use **Download clip** to keep the WebM. **Reset demo** discards the temporary history. **End preview**, the simulated Exit button or Ctrl+C closes the preview.
+
+To reproduce a bug, run `py manage.py record` before resetting or ending the live preview. Run `py manage.py replay recording` to replay its inputs and scrambles. The built-in `py manage.py replay inspection` and `py manage.py replay minute` scenarios also check expected readouts. Open `previews/replay.html` and inspect `previews/events.jsonl` for the sequence of changes. See [scenario examples](architecture.md#reproduce-an-interaction).
+
+Each invocation sends an explicit list of source files, original GIF artwork and reserve scrambles from your working copy, including local edits, over SSH. The Pi runs that snapshot on a temporary Xvfb display with the active release's Python environment, Pillow with XCB support and gpiozero mock pins. The short identifier is a fingerprint of the uploaded files. Restart the preview to pick up edits. The real solve directory, physical pins, export service, screen sleep and shutdown controls are isolated. No service is installed.
+
+The walkthrough drives both pads, inspection, a minute rollover, twelve results, the menu buttons and all six puzzle sizes. It uses a controlled clock and the same mock GPIO callbacks as live mode. It checks the timer readout, original controls and saved results, and keeps the actual lossless frames in the ignored `previews/` directory. The same walkthrough runs in the Pi release tests without writing a report. Review the images for readability and unexpected visual changes. These tests measure application output. LCD scanout, touch calibration, physical size and SPI latency still need a real panel.
+
+## Set up a Pi without a screen
+
+On Raspberry Pi OS Lite, set up a regular user and working SSH key authentication. Verify the host key. Follow the [headless setup instructions](../README.md#install). The installer keeps the full management checkout in `~/PiMatTimer`, including the historical reference and pinned solver. On a current, clean clone at that location, run `python3 manage.py install headless`. An unrelated checkout or local edits stop the upgrade.
+
+The computer defaults to the local account name on `pimat4.local`. Supply a destination when the account differs, for example `py manage.py screen user@board.local`. If name resolution is unreliable, add the Pi's IPv4 address after the name. The connection still verifies the named host key. The live preview forwards port 18766 between loopback addresses over SSH. No control socket is opened on the LAN.
+
+| From the computer | Effect on the Pi |
+| --- | --- |
+| `py manage.py pi status` | Show active and previous development releases and their location |
+| `py manage.py pi diagnostics` | Read the board, temperature, clock, memory, CPU counters and firmware flags |
+| `py manage.py pi verify` | Rerun the active release's isolated Tk, pixel comparisons, GPIO simulation and live scramble tests |
+| `py manage.py pi benchmark` | Compare the active release to the original code in a full checkout |
+| `py manage.py pi deploy` | Fetch the fork's `main`, prepare a separate release and activate it after checks pass |
+| `py manage.py pi rollback` | Retest the previous local release and swap it back in, without a fetch |
+
+Append the same optional SSH destination and address to these commands. Omit `pi` to run directly on the device. Each release has its own shallow Git checkout and Python environment. After verification the release manager selects the candidate and runs a disposable solve. If this smoke test fails it restores the previous selection. The low-level deploy command leaves the management checkout at its existing revision. Use `pimattimer headless update` on the Pi to fast-forward that checkout and test the new release together. The Pi checks out the fork's committed code, so publish local changes first.
+
+## Data and compatibility
+
+The wired timer uses `solves/solvesNxNxN.txt` and `resources/settings.txt` under the selected wired data directory. The LAN service reads that same history. See [storage](architecture.md#keep-storage-separate). Settings retain the original first two lines, followed by offsets into the read-only scramble reserves. Unreadable records remain in the raw file and are excluded from statistics. New solves are flushed to storage. Averages drop one fastest and one slowest result, including ties. Pad timestamps use a monotonic clock, so a delayed redraw cannot shorten a saved time.
+
+For desktop development, install Python 3.11 or newer with Tk and the packages in [requirements.txt](../requirements.txt) in a virtual environment. Run `py manage.py keyboard` to open the same timer in a window with F and J as the pads. Escape cancels a test attempt. The desktop test window leaves GPIO, networking and power controls inactive. It keeps separate data under `~/.local/share/PiMatTimer/desktop/` or `%LOCALAPPDATA%\PiMatTimer\desktop` on Windows. The live Pi preview always uses a disposable history.
+
+## Development and performance
+
+Use `py manage.py check` for the headless regression suite. Add any of the following words to the command.
+
+| Optional check | Requires | Covers |
+| --- | --- | --- |
+| `browser` | Python Playwright with Chromium | Live preview keyboard controls, taps, recording and lossless captures |
+| `display` | Full Git history, Xvfb, xauth, Tk, Pillow with XCB and gpiozero | Original screen pixels, keyboard handling, simulated pads and menus |
+| `live` | Node.js and the initialized Git submodule | All six puzzle generators |
+
+Run `py manage.py check browser live` on Windows or `python3 manage.py check display live` on the Pi. Unselected integrations are reported as skipped. The display suite and preview compare 23 frames with the timer at `97e30a9`, the original fork after the installer merge. Both versions run on the same X server. They preserve the original layout, including clipping that can occur with long scrambles. A difference in any pixel of a reference frame fails the comparison. Tests use disposable histories.
+
+`timing.py` handles pad edges and `practice.py` owns solve state and persistence. One background Node process reuses the active puzzle's solver tables. Cold starts and generator errors fall back to bundled moves. The 3×3 net is drawn once in memory.
+
+On the headless Pi 4, preparing a 3×3 picture went from about one second to about 1.4 ms. Physical LCD refresh and touch lag still need a panel test. See the [Pi 4 measurements and test procedure](findings/2026-12-20-pi4-baseline.md).
+
+## Prepare a download
+
+Run `py manage.py verify changes` and review the report. Add a matching release heading to [the changelog](../CHANGELOG.md) before committing. From the clean commit, run `py manage.py package v1.0.0` with the intended version. This writes a standalone Bash installer, a ZIP containing the Python installer and documentation, and a SHA-256 file into ignored `previews/`. Both installers pin the same Git commit and fetch dependencies online.
+
+Check the hashes and the commit embedded in both installers. Exercise installation in a disposable home, including a rerun and a failed upgrade. Publish the verified downloads against that exact commit. Keep the release marked as a prerelease until a physical mat has passed launch, pad, display and export checks.
+
+<details>
+<summary>Original build screenshots</summary>
+
+![Main 3x3 screen](https://i.imgur.com/6rO6vGL.png)
+
+![3x3 solves screen](https://i.imgur.com/FS5S4Jt.png)
+
+![Settings menu](https://i.imgur.com/ZZB3fiO.png)
+
+![Webserver](https://i.imgur.com/E1XCaKx.png)
+
+![5x5 session](https://i.imgur.com/xjU86jv.png)
+
+![5x5 solves](https://i.imgur.com/nuAKNQR.png)
+
+</details>

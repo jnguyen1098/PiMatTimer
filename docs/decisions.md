@@ -18,6 +18,12 @@ Unpublished source and tests travel together. A Git commit alone cannot identify
 
 Pin the development environment separately. Raspberry Pi OS can supply compatible Tk, GPIO, Pillow and Flask packages to the wired timer. CI and desktop tools use the versions in [requirements-dev.txt](../requirements-dev.txt). The quick test command has no browser or board requirement.
 
+## Recover data independently of code
+
+A release contains program files. A profile owns its data and shares it across code versions. Keep wired and keyboard practice independent. The development Pi retains its existing layout and uses disposable histories in its tests. Import complete byte sequences, including damaged records, instead of reconstructing the history from usable statistics. Preserve each reserve alongside the matching offsets. Before a restore, validate the manifest against the ZIP contents and back up the active version. Select the fully staged directory in one operation.
+
+Keep setup online and small. Build both public downloads from the same committed Python bootstrap, pin each to the tested Git object and include checksums. A normal update can follow the fork's main branch. An offline rollback uses previously tested local code and its own interpreter. The standard-library dispatcher can run recovery commands when the timer environment has broken.
+
 ## Deploy without risking a solve
 
 Use a separate, fully verified release directory and a single atomic selection file. Serialize selection changes with the existing writer lock. Verify before switching, then perform a disposable solve using the selected interpreter. Restore the previous file verbatim on a failed smoke test. Preserve both entries, even if the operation was a rollback. If the first deployment fails, leave no active release.

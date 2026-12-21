@@ -14,9 +14,12 @@ from practice import BASE, data_home
 from releases import Releases
 
 USAGE = """Choose a PiMatTimer command
-  doctor [pi]                      inspect dependencies, Git history and optional Pi
+  install [wired|headless|desktop] set up a per-user installation
+  doctor [wired|headless|desktop]   inspect this checkout or an installed profile
+  doctor pi                        inspect this checkout and the development Pi
   prepare                          install the pinned Chromium test browser
   quality                          run lint, formatting, typing and syntax checks
+  package VERSION                  build pinned online installers and checksums
   verify changes                   test this working copy on the desktop and Pi
   ci                               run all checks on Linux without a Pi or SSH
   record                           save inputs from the running virtual screen
@@ -95,6 +98,30 @@ def main(args):
         print(USAGE)
         return 0
     action, *rest = args
+    if action == "package" and len(rest) == 1:
+        from downloads import package
+
+        return package(rest[0])
+    if action == "install":
+        from install import main as setup
+
+        setup(rest)
+        return 0
+    if action in ("installed", "provision") or (action == "doctor" and rest and rest[0] != "pi"):
+        from install import MODES
+        from installation import diagnose as diagnose_installation
+        from installation import operate, provision
+
+        if not rest or rest[0] not in MODES:
+            raise ValueError(USAGE)
+        mode, *parameters = rest
+        if action == "installed":
+            return operate(mode, parameters)
+        if action == "provision" and len(parameters) <= 1:
+            return provision(mode, *parameters)
+        if action == "doctor" and not parameters:
+            return diagnose_installation(mode)
+        raise ValueError(USAGE)
     verifying = action == "verify" and rest[:1] == ["changes"]
     if (action in ("quality", "ci", "prepare") and not rest) or verifying:
         from tooling import ensure, prepare, show_quality
@@ -173,12 +200,12 @@ def main(args):
     current, previous = store.read()
     print("Active  ", current or "none")
     print("Previous", previous or "none")
-    print("Timer solves", BASE / "solves")
+    print("Development releases", store.home / "releases")
     return 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+    except (EOFError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

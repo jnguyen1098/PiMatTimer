@@ -25,7 +25,8 @@ def download(puzzle):
     if puzzle not in {f"{n}x{n}x{n}" for n in range(2, 8)}:
         abort(404)
     try:
-        return send_file(BASE / "solves" / f"solves{puzzle}.txt", as_attachment=True)
+        folder = app.config.get("SOLVES", BASE / "solves")
+        return send_file(folder / f"solves{puzzle}.txt", as_attachment=True)
     except FileNotFoundError:
         abort(404, "No solves yet for this puzzle.")
 
@@ -47,8 +48,9 @@ def shutdown():
     return "Shutting down..."
 
 
-def start(address):
+def start(address, solves=None):
     server = make_server(address, 8080, app, threaded=True)
+    app.config["SOLVES"] = Path(solves) if solves is not None else BASE / "solves"
     app.config["SERVER"] = server
     worker = Thread(target=server.serve_forever, daemon=True)
     worker.start()

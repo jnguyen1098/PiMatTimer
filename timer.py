@@ -9,13 +9,23 @@ from time import monotonic_ns
 from PIL import ImageTk
 
 from imagegen import render
-from practice import BASE, Practice, data_home
+from practice import BASE, data_home
 from releases import exclusive
 from results import format_time
+from storage import Library
 from timing import KeyboardEvents, PadEvents
 from webserver import server
 
 FRAME_NS = 10_000_000
+
+
+def open_session(keyboard, *, live=True):
+    library = Library(data_home(), "desktop" if keyboard else "wired")
+    old = None
+    if not keyboard and ((BASE / "resources/settings.txt").exists() or (BASE / "solves").is_dir()):
+        old = BASE
+    library.ensure(old)
+    return library.session(live=live)
 
 
 class Stopwatch:
@@ -31,10 +41,7 @@ class Stopwatch:
         else:
             self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.exit)
-        self.session = session or (
-            Practice(data_home() / "solves") if keyboard else
-            Practice(BASE / "solves", settings=BASE / "resources/settings.txt")
-        )
+        self.session = session or open_session(keyboard)
         self.resources = str(BASE / "resources") + "/"
         self.on_timer = True
         self._pending_menu = None
@@ -228,7 +235,7 @@ class Stopwatch:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.connect(("8.8.8.8", 8080))
                 address = sock.getsockname()[0]
-            self.export_thread = server.start(address)
+            self.export_thread = server.start(address, self.session.solves)
             self.ipLabel.config(text=f"Visit http://{address}:8080\non your PC to export your solves")
         except (OSError, SystemExit):
             self.ipLabel.config(text="No internet connection")
@@ -495,11 +502,9 @@ class Stopwatch:
 if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["keyboard"]):
         raise SystemExit("Choose 'keyboard' for desktop practice, or no argument for GPIO.")
-    if sys.argv[1:]:
-        try:
-            with exclusive(data_home()):
-                Stopwatch(keyboard=True).root.mainloop()
-        except (OSError, RuntimeError, ValueError) as error:
-            sys.exit(str(error))
-    else:
-        Stopwatch().root.mainloop()
+    keyboard = bool(sys.argv[1:])
+    try:
+        with exclusive(data_home() / ("desktop" if keyboard else "wired")):
+            Stopwatch(keyboard=keyboard).root.mainloop()
+    except (OSError, RuntimeError, ValueError, tk.TclError) as error:
+        sys.exit(str(error))
