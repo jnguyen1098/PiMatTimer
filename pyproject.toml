@@ -26,7 +26,6 @@ exclude = '^(pyTwistyScrambler|previews)/'
 "timing.py" = ["I"]
 "webserver/server.py" = ["I"]
 "benchmark.py" = ["I"]
-"diagnostics.py" = ["I"]
 "test_benchmark.py" = ["I"]
 "test_practice.py" = ["I"]
 "test_timer.py" = ["I"]
@@ -34,4 +33,9 @@ exclude = '^(pyTwistyScrambler|previews)/'
 
 [[tool.mypy.overrides]]
 module = ["gpiozero", "gpiozero.*"]
+ignore_missing_imports = true
+
+# The optional solid audit imports the CAD kernel only when it runs.
+[[tool.mypy.overrides]]
+module = ["build123d"]
 ignore_missing_imports = true

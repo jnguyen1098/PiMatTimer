@@ -28,6 +28,19 @@ Each invocation sends an explicit list of source files, original GIF artwork and
 
 The walkthrough drives both pads, inspection, a minute rollover, twelve results, the menu buttons and all six puzzle sizes. It uses a controlled clock and the same mock GPIO callbacks as live mode. It checks the timer readout, original controls and saved results, and keeps the actual lossless frames in the ignored `previews/` directory. The same walkthrough runs in the Pi release tests without writing a report. Review the images for readability and unexpected visual changes. These tests measure application output. LCD scanout, touch calibration, physical size and SPI latency still need a real panel.
 
+## Check a display path
+
+Run `py manage.py panel pi` from the development checkout. It sends the current read-only diagnostics source to the development Pi's Python over the same pinned SSH connection used by the test harness. It does not install the checkout, start a desktop, open a framebuffer or change a driver. On the board itself use `python3 manage.py panel`. The ordinary `pi diagnostics` command still uses the board's existing checkout.
+
+Read the result in this order.
+
+1. Check the board, OS and kernel. Look at `power.now` and `power.since_boot` separately. An unreadable sensor is unknown. Repeat before and after a run. Stop a comparison with active power or thermal warnings.
+2. Compare `declared_overlays` with the SPI bindings and framebuffer names. The report extracts declarations from one top-level boot file. It does not evaluate conditions, follow includes or claim those entries loaded. `max_hz` is a device-tree ceiling. Even a live driver binding cannot prove which glass is connected. A touch device may have a very different clock.
+3. Compare framebuffer storage size and depth, DRM connector states and visible `fbcp` process names. Virtual size may include buffering. A copy process can exist without delivering frames. An empty list means the probe saw nothing matching in that view.
+4. On recognized SPI display devices, `ideal_480x320_rgb565_ms` divides 2,457,600 bits by the configured clock limit. This assumes a single-bit data line, continuous payload and a full frame. Commands, 9-bit framing, copies, scheduling and panel scanout cost extra. A partial update may need far fewer bits. No value here measures input-to-light latency.
+
+For a comparison use the [physical response protocol](../hardware/prints/#visible-response) and the [earlier Pi 3 observations](findings/2026-12-21-pi3-baseline.md). The [Linux SPI binding](https://www.kernel.org/doc/Documentation/devicetree/bindings/spi/spi-peripheral-props.yaml) and [Pi boot configuration](https://www.raspberrypi.com/documentation/computers/config_txt.html) describe the two sources of configuration data.
+
 ## Set up a Pi without a screen
 
 On Raspberry Pi OS Lite, set up a regular user and working SSH key authentication. Verify the host key. Follow the [headless setup instructions](../README.md#install). The installer keeps the full management checkout in `~/PiMatTimer`, including the historical reference and pinned solver. On a current, clean clone at that location, run `python3 manage.py install headless`. An unrelated checkout or local edits stop the upgrade.

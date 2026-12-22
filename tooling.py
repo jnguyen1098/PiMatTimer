@@ -69,7 +69,9 @@ def quality():
 
     config = tomllib.loads((BASE / "pyproject.toml").read_text(encoding="utf-8"))
     legacy = set(config["tool"]["ruff"]["lint"]["per-file-ignores"])
-    checked = sorted(p.name for p in BASE.glob("*.py") if p.name not in legacy)
+    sources = sorted(p.name for p in BASE.glob("*.py"))
+    sources.extend(sorted(p.relative_to(BASE).as_posix() for p in (BASE / "hardware/cad").glob("*.py")))
+    checked = [name for name in sources if name not in legacy]
     py = [sys.executable, "-B", "-m"]
     checks = {
         "lint": [
@@ -77,7 +79,7 @@ def quality():
             "ruff",
             "check",
             "--no-cache",
-            *sorted(p.name for p in BASE.glob("*.py")),
+            *sources,
             "webserver",
         ],
         "format": [*py, "ruff", "format", "--check", "--no-cache", *checked],

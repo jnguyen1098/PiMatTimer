@@ -23,6 +23,9 @@ USAGE = """Choose a PiMatTimer command
   package armhf                    build and rehearse the 32-bit side-by-side installer
   verify changes                   test this working copy on the desktop and Pi
   ci                               run all checks on Linux without a Pi or SSH
+  fit                              review board and cable clearances offline
+  fit solids                       check the unpowered trial in memory with build123d
+  panel [pi]                       inspect local or development Pi display and power settings
   record                           save inputs from the running virtual screen
   replay inspection|minute|recording  exercise a scenario on the Pi
   latency                          measure mock pad edges to Tk pixels on the Pi
@@ -146,6 +149,42 @@ def main(args):
         from doctor import diagnose
 
         return diagnose()
+    if args == ["fit", "solids"]:
+        from hardware.cad.trial import audit
+
+        try:
+            print(json.dumps(audit(), indent=2))
+        except ModuleNotFoundError as exc:
+            if exc.name != "build123d":
+                raise
+            raise ValueError(
+                "The optional solid check needs build123d 0.11.1 in a CAD environment"
+            ) from exc
+        return 0
+    if args == ["fit"]:
+        from hardware.cad.fit import review
+
+        print("Digital clearance study", review(BASE))
+        return 0
+    if action == "panel":
+        if not rest:
+            from diagnostics import panel
+
+            print(json.dumps(panel(), indent=2))
+            return 0
+        if rest[0] != "pi" or len(rest) > 3:
+            raise ValueError(USAGE)
+        target = rest[1] if len(rest) > 1 else "pimat4.local"
+        options = ssh_options(target, rest[2] if len(rest) > 2 else None)
+        # Send only the read-only probe, even if the spare Pi has an older checkout.
+        try:
+            return subprocess.run(
+                [*options, target, "exec python3 -B - panel"],
+                input=(BASE / "diagnostics.py").read_bytes(),
+                timeout=30,
+            ).returncode
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("No panel report received within 30 seconds") from exc
     if action == "record" and not rest:
         from workbench import record
 

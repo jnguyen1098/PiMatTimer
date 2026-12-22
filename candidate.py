@@ -22,6 +22,8 @@ PATTERNS = (
     "webserver/static/*.js",
     "webserver/static/*.css",
     "hardware/profiles.json",
+    "hardware/cad/fit.py",
+    "hardware/cad/trial.py",
     "scenarios/*.json",
     "resources/scrambles[2-7][2-7][2-7].txt",
     "resources/*.gif",

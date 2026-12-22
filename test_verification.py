@@ -12,12 +12,22 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 import candidate
+import tooling
 import verification
 from miniscreen import compare_original
 from preview import write_report
 
 
 class CoverageTests(unittest.TestCase):
+    def test_maintenance_checks_cover_the_offline_and_optional_cad_tools(self):
+        with patch("tooling.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
+            report = tooling.quality()
+        files = {"hardware/cad/fit.py", "hardware/cad/trial.py", "diagnostics.py"}
+        self.assertTrue(files.issubset(report["typed"]))
+        for tool in ("check", "format", "mypy"):
+            command = next(call.args[0] for call in run.call_args_list if tool in call.args[0])
+            self.assertTrue(files.issubset(command), tool)
+
     def test_incomplete_runs_never_pass(self):
         pc = {"ok": True, "tests": {"a": "pass", "b": "skip"}}
         pi = {"ok": True, "tests": {"a": "skip", "b": "pass"}}
@@ -42,6 +52,8 @@ class CoverageTests(unittest.TestCase):
                 "scenarios/inspection.json",
                 "pyTwistyScrambler/pyTwistyScrambler/js_resources/current.js",
                 "hardware/profiles.json",
+                "hardware/cad/fit.py",
+                "hardware/cad/trial.py",
                 "resources/scrambles333.txt",
                 "resources/logo.gif",
             ]
@@ -50,6 +62,9 @@ class CoverageTests(unittest.TestCase):
                 "solves/s.txt",
                 "resources/settings.txt",
                 "notes.txt",
+                "hardware/original/mainbody.stl",
+                "hardware/original/PiMatTimer.f3d",
+                "hardware/prints/trial.stl",
                 "scratch/demo.py",
                 "webserver/__pycache__/server.pyc",
             ]

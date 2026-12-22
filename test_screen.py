@@ -275,3 +275,52 @@ class ViewerTests(unittest.TestCase):
                 self.assertEqual(errors, [])
             finally:
                 browser.close()
+
+    def test_offline_review_uses_the_same_coordinates_and_clears_the_form(self):
+        from playwright.sync_api import sync_playwright
+
+        from hardware.cad import fit
+
+        with TemporaryDirectory() as tmp, sync_playwright() as session:
+            report = fit.review(Path(tmp))
+            browser = session.chromium.launch()
+            try:
+                page = browser.new_page(offline=True)
+                page.goto(report.as_uri())
+                self.assertEqual(page.locator("output").count(), 9)
+                self.assertEqual(page.locator("output strong").all_inner_texts(), ["Unmeasured"] * 9)
+                for key, val in {
+                    "h": 3,
+                    "stack": 27,
+                    "low": 1,
+                    "high": 10,
+                    "cx": 40.3,
+                    "cy": 28.9,
+                    "w": 73.44,
+                    "d": 48.96,
+                    "p0right": 9,
+                    "p1left": 7,
+                }.items():
+                    page.locator("#" + key).fill(str(val))
+                self.assertEqual(
+                    page.locator("output strong").all_inner_texts(),
+                    [
+                        "+1.600 mm",
+                        "-0.900 mm",
+                        "+1.000 mm",
+                        "-0.530 mm",
+                        "+0.780 mm",
+                        "+0.770 mm",
+                        "-1.200 mm",
+                        "Unmeasured",
+                        "Unmeasured",
+                    ],
+                )
+                self.assertEqual(page.locator("output.contact").count(), 3)
+                page.set_viewport_size({"width": 375, "height": 750})
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                page.get_by_role("button", name="Clear measurements").click()
+                page.wait_for_function("!document.querySelector('.contact')", timeout=3000)
+                self.assertEqual(page.locator("output strong").all_inner_texts(), ["Unmeasured"] * 9)
+            finally:
+                browser.close()

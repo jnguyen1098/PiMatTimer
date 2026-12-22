@@ -20,7 +20,7 @@ Run `py manage.py prepare` once to install the Playwright Chromium headless shel
 | `py manage.py latency` | Measure a real-clock run on the development Pi and append its samples to local history. |
 | `py manage.py verify changes` | Test the unpublished snapshot on the computer and the Pi. The default SSH target is `pimat4.local`. The optional host and address work like `screen`. |
 
-The lint pass covers first-party Python. Formatting and mypy apply to the management, verification and preview tools and their tests. The report lists the exact files. Legacy code retains its existing import order. Add new tooling to the checked set by default.
+The lint pass includes the root Python modules, web server and hardware design tools. Formatting and mypy cover the management, verification, preview and CAD modules and their tests. The optional build123d kernel is only needed to run the [solid check](../hardware/cad/). The normal suite checks the numeric layout, browser calculations and source packaging without loading that kernel or shipping original meshes. The report lists the exact files. Legacy code retains its existing import order. Add new tooling to the checked set by default.
 
 ## Portable Linux CI
 
