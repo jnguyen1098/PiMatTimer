@@ -2,6 +2,8 @@
 
 Use the least expensive check that can reproduce the issue. Before publication, run the complete check for a desktop and a development Pi. For a Linux builder without a board, run the portable suite.
 
+The [Pi 4 verification report](findings/2026-12-22-pi4-fit-and-verification.md#software-verification) records a cross-platform run, a deliberate one-pixel failure and the distinction between virtual and physical response.
+
 ## First setup
 
 Use a full clone of [the fork](https://github.com/jnguyen1098/PiMatTimer). Initialize its `pyTwistyScrambler` submodule at the recorded commit. The historical screen comparison also needs the Git object for `97e30a9`. A source ZIP or a one-commit clone lacks that history.
