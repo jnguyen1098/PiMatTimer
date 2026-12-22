@@ -7,13 +7,30 @@ The [original PiMat enclosure](../hardware/original/) was designed around a Rasp
 | Item | Evidence | Still unknown |
 | --- | --- | --- |
 | Assembled Pi 3B+ | 480 × 320 desktop and MHS SPI configuration, working display, touch menu and both pads in a supervised [temporary run](findings/2026-12-21-armhf-rehearsal.md) | Printed panel ID and revision, physical left/right assignment, ground pins, fasteners and clearances |
-| Original supply | Intermittent [undervoltage at idle](findings/2026-12-21-pi3-baseline.md), even with the timer closed | Bank label and 5 V rating, cable, rocker type, DC rating, contact map and cause of the drop |
-| Dismantled Pi 4 timer | [2023 build photos and observations](#first-pi-4-build) document interference and a pad fault. The owner also reports slower visible updates | Which panel, cables and prints remain, exact clearance, physical response and cause of lag |
+| Power bank | The owner reports the same bank for both builds. The Pi 3 had intermittent [undervoltage at idle](findings/2026-12-21-pi3-baseline.md), even with the timer closed | Bank label and continuous 5 V rating, port, lead, rocker type and rating, contact map and cause of the drop |
+| Dismantled Pi 4 timer | [2023 build photos and observations](#first-pi-4-build) document interference and a pad fault. The owner reports slow visible updates, a loose 3.5-inch panel and four jumper leads | Panel revision, jumper endpoints, cable identity, surviving prints, physical response and cause of lag |
 | Separate development board | Raspberry Pi 4B Rev 1.1, headless test setup, [application and storage measurements](findings/2026-12-20-pi4-baseline.md) | Physical screen, pad harness and battery performance |
 
 Treat the development board and the dismantled timer as separate evidence until their parts can be matched. Keep the assembled Pi 3 closed. With power off, one photo per side of the loose board and panel next to a scale, plus an outside view of each visible label, gives the most information with the least disturbance. Record hidden markings as unknown. There is no need to disturb the Pi 3 for those views.
 
 For the loose Pi 4, photograph the power lead fully seated with the far end disconnected and note the first contact on any surviving case piece. Record the direction the cover opens and which wires cross that parting line. Include the bank's output line for the exact port and the switch's DC marking only if visible from outside. Do not remove a working panel for identification.
+
+## Loose Pi 4 display
+
+The owner reads **3.5 inch RPi Display, 480 × 320, XPT2046** on the loose panel. XPT2046 identifies the touch controller. Two vendor examples match that description and even list the same ILI9486 LCD controller. Their advertised SPI limits differ.
+
+| Reference only | Listed SPI maximum | Ideal time for one full frame at that clock |
+| --- | ---: | ---: |
+| [MPI3501](https://www.lcdwiki.com/3.5inch_RPi_Display) | 32 MHz | 76.8 ms |
+| [MHS3528](https://www.lcdwiki.com/MHS-3.5inch_RPi_Display) | 125 MHz | 19.7 ms |
+
+The table uses vendor limits. Divide 480 × 320 × 16 bits by the clock rate for a continuous, single-bit RGB565 transfer. A driver can use a slower clock, add overhead or send only the changed area. Identify the PCB and inspect the [active display path](development.md#check-a-display-path) before attributing lag to a processor or choosing a driver.
+
+1. Keep the jumper ends isolated. Shut down the operating system. On a Pi 4, watch for the [short sequence of green activity flashes at shutdown](https://www.raspberrypi.com/documentation/computers/configuration.html). Loss of SSH or an idle LED alone is inconclusive. [Remove all power](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html) before handling the GPIO connector.
+2. Check the underside for a part number, revision, socket length and pin 1 marking. Compare both ends of the socket against the matching pinout before fitting. Stop if it could be offset or reversed. Leave the four leads disconnected until [traced individually](../hardware/wiring/#disconnected-continuity-test). Both reference boards use physical pin 26 for touch select. The timer's BCM26 input is physical pin 37.
+3. Test the display alone on the open board with a known-good Pi 4 supply. The development card boots Raspberry Pi OS Lite headlessly. A lit backlight does not establish a working display driver or desktop. Verify the driver and image before testing touch, the pad harness or battery power. Shut down and disconnect power between hardware changes.
+
+The owner expects similar cables. The [board power inputs](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#power-supply) differ (micro USB on the 3B+, USB-C on the 4B). Confirm the complete [power path](../hardware/wiring/#power-remains-unqualified) separately for each board.
 
 ## First Pi 4 build
 
@@ -21,7 +38,7 @@ The builder's [14 August 2023 Pi 4 report](https://github.com/mrusse/PiMatTimer/
 
 Those observations support testing the **whole stack** as the lid comes down. They do not identify a panel revision, prove that bezel pressure caused the pointer movement, or explain slow refresh. Keep false touches, delayed image updates and intermittent pad inputs separate when recording results.
 
-See the [checks for the original failure modes](../hardware/prints/#reproduce-the-2023-failure-modes) before fitting a display or closing a case.
+The owner also reports a smooth centre press and grinding near the edges after lubrication and damping. The 2023 report mentions rubbing against the case. See the [off-centre pad checks](../hardware/prints/#off-centre-pad-binding) and [original failure modes](../hardware/prints/#reproduce-the-2023-failure-modes) before changing the print or closing the case.
 
 ## Before opening an existing timer
 

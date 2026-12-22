@@ -36,6 +36,31 @@ The [first Pi 4 build](https://github.com/mrusse/PiMatTimer/discussions/4) had p
 
 If a fault appears only with the cover fitted, recheck it with the cover removed. Change one thing at a time, with power disconnected for every mechanical change. Keep the screen revision and driver fixed for this comparison. Test visible refresh separately.
 
+## Off-centre pad binding
+
+A centre press can feel smooth while a tilted cap binds. The [original cap and body](../original/) use two separate guide pegs and springs with a switch between them. The guides do not mechanically link the ends. Test the loose parts first. Leave the working timer closed.
+
+| Where to look | Centred clearance in the original meshes, per side |
+| --- | ---: |
+| Peg against the inside of its guide bore | 0.281 mm minimum |
+| Flat end of the cap skirt against the outside of the adjacent guide tower | 0.575 mm where their heights overlap |
+| Outside of the cap against the opening in the body | 0.799 mm minimum |
+
+Both sides give the same results to the precision shown. A height difference of 1 mm across the 42.4 mm guide spacing tilts the cap about 1.35°. A rigid 11.8 mm peg at that angle has about 0.28 mm of sideways offset from root to tip. This illustrates the sensitivity to tilt. The actual pivot, spring seating, switch play, print dimensions and depth of engagement determine whether it rubs.
+
+To reproduce the comparison in millimetres, rotate the body +45° about Z as in the [board measurements](../cad/#reproducing-the-mesh-measurements) and use the bottom as Z zero. For each pad, align the cap peg axes to the two bore axes, pegs down and rounded end out. The switch centre sits 0.625 mm toward the flat end from the midpoint in both parts. Circles fitted at the peg tips and tower tops give 4.00 mm pegs, 4.60 mm bores and 10.00 mm towers (maximum radial residual under 0.00001 mm). Compare the actual polygon outlines in parallel sections through the straight walls, 5 mm from the cap face and 16 mm above the body base. Use the peg section 11 mm from the face for the bores. Fit residual describes mesh vertices only. Measure the printed parts separately.
+
+1. Disconnect all power and isolate both switch pairs from the Pi. Press each cap slowly at the centre, rounded end, flat end and four corners. Note the first point of drag, which end lifts, and whether the cap returns freely. Repeat with the cover off if it is already accessible.
+2. Inspect for matching rub marks on the pegs and bores, inside the flat skirt, and around the outside edge. Check for uneven spring seating, a tilted switch, a trapped lead or damping material touching a moving surface. If the cap is already off, check the switch alone with a straight press. Preserve this evidence before adding grease or removing material.
+3. Correct one confirmed interference at a time. Repeat the same presses and the [disconnected switch test](../wiring/#disconnected-continuity-test) with the cover off and on. Both pads must return freely and independently, with no missed press or held contact.
+4. If either end still dives under load on an unobstructed assembly, trial a linkage that moves the two ends together on one spare pad. Retain the centre switch. Check the linkage through the full stroke against both springs, the cable path and the cover before modifying a second pad. A keyboard stabilizer needs matching mounts and travel.
+
+### Can a Shift stabilizer use the original mounts?
+
+There is no direct fit for a standard 2u stabilizer. The [KiCad 2u PCB footprint](https://github.com/KiCad/kicad-footprints/blob/master/Button_Switch_Keyboard.pretty/SW_Cherry_MX_2.00u_PCB.kicad_mod) places its mounting pairs 23.8 mm apart. The original 42.4 mm guides are independent spring seats. The cap also lacks the two matching stem sockets.
+
+For a [Cherry-style 2u plate mount](https://www.xemstudio.com/objects/cherry-mx-plate-mount-stabilizer-cutouts/), centre the cutout on the existing switch. The outer notch reaches 11.9 + 4.2 = 16.1 mm toward the flat end. The nearest tower starts 15.575 mm from the switch centre on that line, checked on both sides at Z 13, 14 and 17.5 mm. That gives a **0.525 mm overlap in plan**. The switch support itself ends at 15 mm on this line at Z 13. A trial needs a revised support and cap underside. Check the actual housing and wire sweep before committing to that design. The overlap describes the proposed cutout only and cannot explain friction in the existing unmodified mechanism.
+
 ## Before closing a full enclosure
 
 Recheck the [assembly and original hardware](../../docs/assembly.md) against the chosen revision. Verify support under the screen, strain relief, screw lengths, nut capture and both switch and spring paths. Establish a safe supply path before power-up. Keep a record of which items came from the original design, which changed and which fit trial covers each change. Retain attribution with all derivatives.
