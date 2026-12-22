@@ -2,6 +2,8 @@
 
 **The hole pattern carries over. The connector envelope changes.** Start with the loose Pi 4, its cables and a removable electronics section. Preserve the pad mechanism and the working Pi 3 as a reference. The working assembly has never been measured internally.
 
+The [first Pi 4 build report](https://github.com/mrusse/PiMatTimer/discussions/4) places the tight fit at the port and card ends. The [assembly notes](../../docs/assembly.md#first-pi-4-build) describe the tab removal, top-edge touch symptom and fitted pad failure. The photos locate modifications. They lack a scale for measuring the original interference.
+
 ## Drawing registration
 
 All dimensions below are in **mm**. Look at the display, with the power sockets below and the USB stacks at right. In the [original body](../original/mainbody.stl), X runs from the inner left stop toward the USB end, Y from the lower lip toward the slide cover, Z from the back of the cavity toward the glass. Use the nominal board outline at X = 0 and Y = 0 as a comparison datum. Let **H** be the height of the PCB's component-side surface above the inner back plane. H and actual board registration are unknown. A board shift moves all connector coordinates with it.
@@ -25,7 +27,7 @@ Sources are the official [3B+ drawing](https://pip-assets.raspberrypi.com/catego
 | Location in the original body | What the geometry predicts |
 | --- | --- |
 | Right wall X 86.796 to 90.70, solid at both outer socket centres | The PCB alone leaves 1.796. Scaling the vector outlines gives connector faces near X 87 on the 3B+ and 88 on the 4B. The nominal shortfall grows from **about 0.2 to 1.2**. Test both outer stations. |
-| Existing side window Y 20.30–38.30, Z 4.60–21.60 | Only the centre of the middle station falls in this 18 × 17 rectangle. The lower USB stack and most of the upper Ethernet housing face solid material. Keep the window's actual use unassigned until the switch and wiring are traced. |
+| Existing side window Y 20.30–38.30, Z 4.60–21.60 | Only the centre of the middle station falls in this 18 × 17 rectangle. The lower USB stack and most of the upper Ethernet housing face solid material. The 2023 build photo shows the middle USB pair in this window. It leaves the outer stations to check independently. |
 | Lower right tab from X 67.731, Y 0–4, underside Z 18.10, top Z 19.70 with edge relief | The low USB housing spans about X 70–88 and Y 2.4–15.6. In that overlap the nominal gap below the tab is **2.10 − H**, down from **4.60 − H** over the old Ethernet. Check the metal corners before pressing the display down. The left tab ends at X 15.20. |
 | Lower edge Y 0, passage roof Z 9.470 | All three Pi 4 leads enter the same space. At the throat use a conservative Z range of 0–9.47. For a seated plug measure its lowest and highest points including the moulding. Check both limits over the entire bend. The empty USB-C socket has 6.27 − H overhead and the video sockets 6.47 − H. Plug bodies can consume all of that. |
 | Left recess X −4.686 to 0, Y 15.30–60.30, Z 0–7.590 | About **5.41** of solid wall remains out to X −10.10. There is room to tuck a card inside, with no straight exit at the slot. Check the complete withdrawal path and finger access, including the board underside. |
@@ -52,7 +54,11 @@ A replacement right end alone leaves the tab, cable passage and blind card reces
 
 ## Trial A · open support and lift-off bezel
 
-Use `py manage.py fit` for a local, self-contained review at `previews/fit.html`. Enter measurements in mm from the datums above. Reload the page to start again. The three views share the same scale and show socket stations. They are schematic projections. Only a continuous sweep of the real connector, boots and wire routing can establish fit. Measure an elbow's left and right reach separately at the same depth. A sign change along the bend identifies the pinch point.
+Use `py manage.py fit` for a local, self-contained review at `previews/fit.html`. Enter measurements in mm from the datums above. Reload the page to start again. The three views share the same scale and show socket stations. They are schematic projections. Only a continuous sweep of the real connector, boots and wire routing can establish fit. Measure an elbow's left and right reach separately at the same depth. A sign change along the bend identifies a possible pinch point.
+
+Take the two end readings at the same placement, with no skew. Measure from the PCB left edge to the limiting wall and to the outermost socket face at the same station. At the card, measure the space available to the left of that edge and the projection of the fully seated card. Repeat after any change in placement. A positive tip gap alone says nothing about the removal path.
+
+For the display, the four **image** margins are in the XY plane. The four **corner** gaps are in Z under a level bezel at the design height. Sampling only one high corner can expose a collision, but four passing corners still miss local bulges. Check the entire perimeter, wires and header. Treat any gap within the combined measurement and print uncertainty as unresolved. Repeat the [hands-off touch check](../prints/#reproduce-the-2023-failure-modes) on the supported assembly.
 
 The [dimensions](fit.py) and [build123d model](trial.py) describe an unpowered experiment. In a separate CAD environment with build123d 0.11.1, `python manage.py fit solids` constructs two B-rep solids and tests them in memory. No CAD dependency is required on a timer. The command never exports an STL. Keep the [original licence](../original/) with derivatives. This study reuses the opening dimensions and changes the support, access and cover design.
 

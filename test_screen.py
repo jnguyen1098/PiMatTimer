@@ -287,11 +287,11 @@ class ViewerTests(unittest.TestCase):
             try:
                 page = browser.new_page(offline=True)
                 page.goto(report.as_uri())
-                self.assertEqual(page.locator("output").count(), 9)
-                self.assertEqual(page.locator("output strong").all_inner_texts(), ["Unmeasured"] * 9)
+                blank = ["Unmeasured"] * 17
+                self.assertEqual(page.locator("output strong").all_inner_texts(), blank)
                 for key, val in {
                     "h": 3,
-                    "stack": 27,
+                    "stack": 28.3,
                     "low": 1,
                     "high": 10,
                     "cx": 40.3,
@@ -302,25 +302,48 @@ class ViewerTests(unittest.TestCase):
                     "p1left": 7,
                 }.items():
                     page.locator("#" + key).fill(str(val))
+
+                def readings(section):
+                    return page.locator("#" + section + " output strong").all_inner_texts()
+
+                self.assertEqual(readings("gaps"), ["+1.600 mm", "-0.900 mm", "-0.300 mm", "-0.530 mm"])
+                self.assertEqual(readings("edges"), ["+0.780 mm"] * 2 + ["+0.770 mm"] * 2)
+                self.assertEqual(readings("adjacent"), ["-1.200 mm", "Unmeasured", "Unmeasured"])
+                # A one-millimetre shift obscures the top and right only.
+                page.locator("#cx").fill("41.3")
+                page.locator("#cy").fill("29.9")
+                self.assertEqual(readings("edges"), ["+1.780 mm", "-0.220 mm", "+1.770 mm", "-0.230 mm"])
+                self.assertEqual(page.locator("#edges output.contact").count(), 2)
+                # The glass can touch even when the active pixels are all visible.
+                page.locator("#cx").fill("40.3")
+                page.locator("#cy").fill("28.9")
+                page.locator("#stack").fill("26")
+                page.locator("#tl").fill("28.3")
+                page.locator("#tr").fill("28")
+                page.locator("#br").fill("27")
                 self.assertEqual(
-                    page.locator("output strong").all_inner_texts(),
-                    [
-                        "+1.600 mm",
-                        "-0.900 mm",
-                        "+1.000 mm",
-                        "-0.530 mm",
-                        "+0.780 mm",
-                        "+0.770 mm",
-                        "-1.200 mm",
-                        "Unmeasured",
-                        "Unmeasured",
-                    ],
+                    readings("corners"), ["-0.300 mm", "0.000 mm", "Unmeasured", "+1.000 mm"]
                 )
-                self.assertEqual(page.locator("output.contact").count(), 3)
+                self.assertEqual(page.locator("#corners output.contact").count(), 2)
+                self.assertEqual(readings("gaps")[2], "-0.300 mm")
+                self.assertEqual(page.locator("#edges output.clear").count(), 4)
+                # Moving the board can trade a socket collision for a trapped card.
+                for key, reading in (("end", "86.8"), ("reach", "88"), ("recess", "4.7")):
+                    page.locator("#" + key).fill(reading)
+                self.assertEqual(readings("ends"), ["-1.200 mm", "Unmeasured"])
+                page.locator("#card").fill("4")
+                self.assertEqual(readings("ends"), ["-1.200 mm", "+0.700 mm"])
+                page.locator("#end").fill("88.3")
+                page.locator("#recess").fill("3.2")
+                self.assertEqual(readings("ends"), ["+0.300 mm", "-0.800 mm"])
+                page.locator("#card").fill("0")
+                self.assertEqual(readings("ends"), ["+0.300 mm", "+3.200 mm"])
+                page.locator("#recess").fill("-1")
+                self.assertEqual(readings("ends"), ["+0.300 mm", "Unmeasured"])
                 page.set_viewport_size({"width": 375, "height": 750})
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                 page.get_by_role("button", name="Clear measurements").click()
                 page.wait_for_function("!document.querySelector('.contact')", timeout=3000)
-                self.assertEqual(page.locator("output strong").all_inner_texts(), ["Unmeasured"] * 9)
+                self.assertEqual(page.locator("output strong").all_inner_texts(), blank)
             finally:
                 browser.close()

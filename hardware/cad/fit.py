@@ -285,7 +285,7 @@ def page(t: Trial) -> str:
     )
     fields = [
         ("h", "Original PCB top above floor"),
-        ("stack", "Trial underside to highest rim contact"),
+        ("stack", "Trial height under the rim"),
         ("low", "Original plug lowest Z"),
         ("high", "Original plug highest Z"),
         ("cx", "Active image centre X"),
@@ -293,12 +293,18 @@ def page(t: Trial) -> str:
         ("w", "Active image width"),
         ("d", "Active image height"),
     ]
+    ends = [
+        ("end", "PCB left edge to end wall"),
+        ("reach", "PCB left edge to port face"),
+        ("recess", "Card recess from left edge"),
+        ("card", "Card beyond left edge"),
+    ]
+    corners = [("tl", "Top left"), ("tr", "Top right"), ("bl", "Bottom left"), ("br", "Bottom right")]
     plugs = ["USB-C", "HDMI 0", "HDMI 1", "Audio"]
 
     def field(key, label):
         return f'<label>{label}<input id="{key}" type="number" step="any" placeholder="mm"></label>'
 
-    measures = "".join(field(*row) for row in fields)
     cables = "".join(
         field(f"p{i}{side}", plug + " · " + side)
         for i, plug in enumerate(plugs)
@@ -306,7 +312,10 @@ def page(t: Trial) -> str:
     )
     return (
         _HTML.replace("@views", views)
-        .replace("@measures", measures)
+        .replace("@ends", "".join(field(*row) for row in ends))
+        .replace("@measures", "".join(field(*row) for row in fields[:4]))
+        .replace("@image", "".join(field(*row) for row in fields[4:]))
+        .replace("@corners", "".join(field(*row) for row in corners))
         .replace("@cables", cables)
         .replace("@layout", layout)
     )
@@ -335,9 +344,12 @@ border:1px solid #9aafae;border-radius:5px}label{min-width:0}.results{grid-templ
 output{display:block;font-size:14px;padding:10px;border-left:4px solid #9aa9ae;background:#f1f3f3}
 output strong{display:block;font-size:16px;font-variant-numeric:tabular-nums}
 .clear{background:#edf8f5;border-color:#13766f}.contact{background:#fff0e5;border-color:#c0502a}
-@media(max-width:850px){.plans{grid-template-columns:1fr}.inputs,.results{grid-template-columns:repeat(2,1fr)}
+#gaps,#edges,#corners{grid-template-columns:repeat(4,minmax(0,1fr))}
+#ends{grid-template-columns:repeat(2,minmax(0,1fr))}
+form h2:not(:first-child){margin-top:24px;padding-top:18px;border-top:1px solid #d5dfdc}
+@media(max-width:850px){.plans{grid-template-columns:1fr}.inputs,.results,#gaps,#edges,#corners{grid-template-columns:repeat(2,1fr)}
 svg{max-width:470px;margin:auto}main{padding:18px}section,form{padding:12px}}
-@media(max-width:470px){.results{grid-template-columns:1fr}}
+@media(max-width:470px){.results,#gaps,#edges,#corners,#ends{grid-template-columns:1fr}}
 </style>
 <main><small>PIMATTIMER &nbsp; / &nbsp; BENCH REVIEW</small>
 <h1>Will the Pi 4 clear the case?</h1>
@@ -347,12 +359,30 @@ The nominal port tips reach about 1 mm farther right. Check the lower USB stack 
 <p class="legend">Grey marks the original walls, orange the low tabs, red the estimated overlap.
 The dashed line is the trial aperture. Connector outlines are schematic. The working Pi 3 also predicts a
 small overlap, so confirm contact on the loose parts before changing the shell.</p>
-<form autocomplete="off"><h2>Measure the stack and image</h2>
-<p>Use unpowered loose parts. X runs right, Y up and Z toward the screen. Leave unavailable measurements blank.
-Keep the original timer closed. Measure trial height from the underside of the board to the tallest point
-under the bezel. The lid rests on its posts.</p>
+<form autocomplete="off"><h2>Check both ends of the board</h2>
+<p>Use unpowered loose parts. Keep the working timer closed. Leave unknowns blank.
+X runs right, Y up and Z toward the screen. Positive gaps are nominal space. Zero means contact.</p>
+<p>Keep the PCB flat at one position. From its left edge measure right to the wall and the outermost
+port face, then left to the back of the recess and the tip of the seated card. Repeat at each outer port.
+Even a clear card tip needs a way out.</p>
+<div class="inputs">@ends</div>
+<div class="results" id="ends" aria-live="polite"></div>
+<h2>Compare height and plug clearance</h2>
+<p>Use the original inner floor as zero for the PCB top and both plug limits.
+For the trial only, measure from the PCB underside to the highest point under the rim.
+The trial lid result includes any corner heights entered below.</p>
 <div class="inputs">@measures</div>
 <div class="results" id="gaps" aria-live="polite"></div>
+<h2>Check the four corners under the lid</h2>
+<p>The trial bezel rests on four posts. Measure the stack above the PCB underside at each corner
+under the bezel. Compare the top two corners first. Never press the glass to make the lid sit flat.</p>
+<div class="inputs">@corners</div>
+<div class="results" id="corners" aria-live="polite"></div>
+<h2>Check each edge of the active image</h2>
+<p>Use the lower left corner of the PCB as zero. Measure the active image separately from the glass.
+A fully visible image can still have a pressure point under the bezel.</p>
+<div class="inputs">@image</div>
+<div class="results" id="edges" aria-live="polite"></div>
 <h2>Check neighbouring cables</h2>
 <p>Enter the left and right reaches from each socket centre to the seated plug edges at one common depth.
 Repeat along each bend. A positive gap at one section cannot guarantee full insertion or clearance elsewhere.</p>
@@ -366,6 +396,7 @@ const layout = @layout;
 function value(key) {
   const x = document.getElementById(key).valueAsNumber;
   if (!Number.isFinite(x)) return null;
+  if (['card', 'recess'].includes(key)) return x >= 0 ? x : null;
   return x > 0 || ['cx', 'cy', 'low', 'high'].includes(key) ? x : null;
 }
 function result(label, gap) {
@@ -382,14 +413,29 @@ function result(label, gap) {
 function refresh() {
   const [h, s, low, high, cx, cy, w, d] = ['h','stack','low','high','cx','cy','w','d'].map(value);
   const [x, y, width, height] = layout.aperture;
+  const difference = (a, b) => a === null || b === null ? null : a - b;
+  document.querySelector('#ends').replaceChildren(
+    result('USB / Ethernet to wall', difference(value('end'), value('reach'))),
+    result('Card tip to recess', difference(value('recess'), value('card')))
+  );
+  const heights = ['tl','tr','bl','br'].map(value);
+  const known = [s, ...heights].filter(z => z !== null);
   const both = low !== null && high !== null && low <= high;
   document.querySelector('#gaps').replaceChildren(
-    ...layout.tab.map((top, i) => result(['Pi 3 tab', 'Pi 4 tab'][i], h === null ? null : top - h)),
-    result('Trial lid', s === null ? null : layout.ceiling - s),
-    result('Original plug · tightest side', both ? Math.min(low, layout.throat - high) : null),
-    result('Image · smaller side gap', cx === null || w === null ? null : Math.min(cx-x, x+width-cx) - w/2),
-    result('Image · smaller top or bottom gap', cy === null || d === null ? null : Math.min(cy-y, y+height-cy) - d/2)
+    ...layout.tab.map((top, i) => result(['Pi 3 tab', 'Pi 4 tab'][i], difference(top, h))),
+    result('Trial lid · tightest measured', known.length ? layout.ceiling - Math.max(...known) : null),
+    result('Original plug · tightest side', both ? Math.min(low, layout.throat - high) : null)
   );
+  document.querySelector('#corners').replaceChildren(...heights.map((z, i) =>
+    result(['Top left', 'Top right', 'Bottom left', 'Bottom right'][i], difference(layout.ceiling, z))
+  ));
+  const visible = (centre, origin, span, size) =>
+    centre === null || size === null ? [null, null] :
+    [centre - origin - size/2, origin + span - centre - size/2];
+  const margins = [...visible(cx, x, width, w), ...visible(cy, y, height, d)];
+  document.querySelector('#edges').replaceChildren(...margins.map((gap, i) =>
+    result(['Left edge', 'Right edge', 'Bottom edge', 'Top edge'][i], gap)
+  ));
   document.querySelector('#adjacent').replaceChildren(...layout.pitches.map((pitch, i) => {
     const a = value('p'+i+'right'), b = value('p'+(i+1)+'left');
     return result(['Power to HDMI 0','HDMI 0 to HDMI 1','HDMI 1 to audio'][i],

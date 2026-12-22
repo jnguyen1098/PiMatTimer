@@ -9,6 +9,7 @@ Start with [the agent guide](../AGENTS.md), [the architecture](architecture.md),
 | `py manage.py check` | Run quick tests with disposable data. |
 | `py manage.py verify changes` | Test the same unpublished files on the computer and spare Pi. Read `previews/verification.json` and open `previews/index.html`. |
 | `python3 manage.py ci` | Run every check on a Linux machine with a virtual display and Chromium. No Pi required. |
+| `py manage.py fit` | Open `previews/fit.html` after generation to compare the [two board layouts](../hardware/cad/), card and port clearances, bezel corners and cable gaps offline. No printer or Pi required. |
 | `py manage.py latency` | Collect 30 real-clock samples per transition. Compare earlier rows in `previews/performance.jsonl` for the same [board profile](../hardware/profiles.json). |
 
 ## Preview the mini screen before deployment
