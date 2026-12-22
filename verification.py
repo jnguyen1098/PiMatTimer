@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
+from miniscreen import pixel_changes
 from practice import BASE
 from results import replace_bytes
 
@@ -91,8 +92,10 @@ def assess_suite(result, display, browser):
                 "test_lab.LabTests.test_solve_restart_delete_duplicate_and_export",
             ]
         )
-        if len(result.frames) != 23 or not result.latency or not result.latency["ok"]:
-            unexpected.append("Missing or unsuccessful screen/latency evidence")
+        if len(result.frames) != 23 or any(pixel_changes(f) != 0 for f in result.frames):
+            unexpected.append("Expected 23 exact historical pixel comparisons")
+        if not result.latency or not result.latency["ok"]:
+            unexpected.append("Missing or unsuccessful latency evidence")
     unexpected.extend(name for name in required if name not in tests)
     return unexpected
 

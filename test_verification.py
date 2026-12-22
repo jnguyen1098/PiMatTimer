@@ -38,6 +38,44 @@ class CoverageTests(unittest.TestCase):
         self.assertFalse(verification.coverage({"ok": True, "tests": {}})["ok"])
         self.assertFalse(verification.coverage()["ok"])
 
+    def test_summary_distinguishes_unmeasured_pixels_from_exact_matches(self):
+        import workbench
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            cases: list[tuple[str, list[dict[str, object]], int, int | None]] = [
+                ("replay", [{} for _ in range(7)], 0, None),
+                ("verification", [{"changed_pixels": 0}], 1, 0),
+                ("ci", [{"changed_pixels": 4}, {"changed_pixels": 2}], 2, 6),
+                ("ci", [{"changed_pixels": 0}, {}], 1, None),
+                ("ci", [{"changed_pixels": False}, {"changed_pixels": -1}], 0, None),
+                ("ci", [], 0, None),
+            ]
+            for name, frames, compared, changes in cases:
+                with self.subTest(frames=frames), patch("builtins.print") as printed:
+                    workbench.finish({"ok": True, "frames": frames}, name, 0, dest)
+                    summary = json.loads(printed.call_args.args[0])
+                    saved = json.loads((dest / f"{name}.json").read_text(encoding="utf-8"))
+                    self.assertEqual(summary["frames"], len(frames))
+                    for report in (saved, summary):
+                        self.assertEqual(report["compared_frames"], compared)
+                        self.assertEqual(report["pixel_changes"], changes)
+
+    def test_display_gate_requires_explicit_zeroes_for_all_23_comparisons(self):
+        tests = {
+            verification.GENERATOR: "pass",
+            "test_screen.PhysicalLayoutTests.test_real_fullscreen_walkthrough": "pass",
+            "test_lab.LabTests.test_real_clock_from_mock_gpio_to_visible_digits": "pass",
+            "test_lab.LabTests.test_solve_restart_delete_duplicate_and_export": "pass",
+        }
+        frames: list[dict[str, object]] = [{"changed_pixels": 0} for _ in range(23)]
+        result = Mock(tests=tests, frames=frames, latency={"ok": True})
+        self.assertEqual(verification.assess_suite(result, True, False), [])
+        for value in (None, False, 1, -1, 0.0, "0"):
+            with self.subTest(value=value):
+                frames[-1] = {} if value is None else {"changed_pixels": value}
+                self.assertTrue(verification.assess_suite(result, True, False))
+
     def test_candidate_includes_unpublished_tests_and_js_and_excludes_real_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

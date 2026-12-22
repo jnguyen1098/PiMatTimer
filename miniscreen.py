@@ -318,6 +318,14 @@ def walkthrough():
     return frames
 
 
+def pixel_changes(frame) -> int | None:
+    """Return a measured count. An ungraded capture is different from an exact match."""
+    count = frame.get("changed_pixels")
+    if type(count) is int and 0 <= count <= WIDTH * HEIGHT:
+        return count
+    return None
+
+
 def compare_original(frames):
     """Run both versions on one X server so fonts and Tk settings match."""
     from PIL import Image, ImageChops, ImageOps
@@ -331,8 +339,14 @@ def compare_original(frames):
     for frame in frames:
         expected = reference[frame["name"]]
         with Image.open(BytesIO(base64.b64decode(frame["png"]))) as actual:
+            if actual.size != expected.size or actual.size != (WIDTH, HEIGHT):
+                raise AssertionError(
+                    f"Screen size mismatch: expected {expected.size}, got {actual.size}"
+                )
             delta = ImageChops.difference(expected, actual)
-        if (box := delta.getbbox()) is not None:
+        if (box := delta.getbbox()) is None:
+            frame["changed_pixels"] = 0
+        else:
             r, g, b = delta.convert("RGB").split()
             mask = ImageChops.lighter(r, ImageChops.lighter(g, b)).point(lambda v: 255 if v else 0)
             diff = ImageOps.grayscale(expected).point(lambda v: v // 3).convert("RGB")

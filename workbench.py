@@ -11,6 +11,7 @@ from time import perf_counter
 import candidate
 from doctor import command, source
 from lab import load_scenario, validate
+from miniscreen import pixel_changes
 from practice import BASE
 from preview import PORT, write_report
 from results import replace_bytes
@@ -97,6 +98,11 @@ def screen_evidence(report, run, out, *, replay=False):
 
 def finish(report, name, started, out):
     report["seconds"] = round(perf_counter() - started, 2)
+    if "frames" in report:
+        frames = report["frames"]
+        counts = [n for frame in frames if (n := pixel_changes(frame)) is not None]
+        report["compared_frames"] = len(counts)
+        report["pixel_changes"] = sum(counts) if counts and len(counts) == len(frames) else None
     publish(out, report, name)
     summary = {
         k: report[k]
@@ -110,6 +116,8 @@ def finish(report, name, started, out):
             "outcome",
             "error",
             "coverage",
+            "compared_frames",
+            "pixel_changes",
             "log",
         )
         if k in report
@@ -117,7 +125,6 @@ def finish(report, name, started, out):
     summary["report"] = str(out / f"{name}.json")
     if "frames" in report:
         summary["frames"] = len(report["frames"])
-        summary["pixel_changes"] = sum(f.get("changed_pixels", 0) for f in report["frames"])
     if report.get("latency"):
         summary["latency_ms"] = report["latency"]["phases"]
         summary["filesystem"] = report["latency"]["filesystem"]

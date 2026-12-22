@@ -42,6 +42,41 @@ class ScreenChecks(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 compare_original([])
 
+    def test_exact_comparison_records_zero_and_rejects_a_short_frame(self):
+        from unittest.mock import patch
+
+        from miniscreen import compare_original
+
+        original = Image.new("RGB", (480, 320), "white")
+
+        def capture(image):
+            data = BytesIO()
+            image.save(data, "PNG")
+            return dict(name="idle", png=base64.b64encode(data.getvalue()), issues=[])
+
+        with patch("benchmark.original_screens", return_value={"idle": original}):
+            full = capture(original)
+            compare_original([full])
+            self.assertEqual(full["changed_pixels"], 0)
+            self.assertEqual(full["issues"], [])
+            # ImageChops alone compares just the common rectangle.
+            short = capture(original.crop((0, 0, 479, 320)))
+            with self.assertRaisesRegex(AssertionError, "size"):
+                compare_original([short])
+            self.assertNotIn("changed_pixels", short)
+
+    def test_only_replay_accepts_a_frame_without_a_reference_check(self):
+        with TemporaryDirectory() as folder:
+            out = Path(folder)
+            data = BytesIO()
+            Image.new("RGB", (480, 320), "white").save(data, "PNG")
+            frame = dict(name="idle", title="Idle", png=base64.b64encode(data.getvalue()).decode())
+            self.assertEqual(write_report(out, [{**frame, "issues": []}], "abc", replay=True), 0)
+            self.assertIn("No historical", (out / "replay.html").read_text(encoding="utf-8"))
+            self.assertEqual(write_report(out, [{**frame, "issues": []}], "abc"), 1)
+            self.assertIn("Missing pixel comparison", (out / "index.html").read_text(encoding="utf-8"))
+            self.assertEqual(write_report(out, [{**frame, "issues": [], "changed_pixels": 1}], "abc"), 1)
+
     def test_review_is_self_contained_and_preserves_native_pixels(self):
         with TemporaryDirectory() as folder:
             out = Path(folder)
@@ -55,6 +90,7 @@ class ScreenChecks(unittest.TestCase):
                     png=image,
                     state="running",
                     issues=["digits outside screen"],
+                    changed_pixels=0,
                 )
             ]
             self.assertEqual(write_report(out, frames, "123456789abc"), 1)
@@ -204,6 +240,7 @@ class PhysicalLayoutTests(unittest.TestCase):
                     self.assertEqual(image.size, (480, 320))
                     self.assertIsNotNone(image.getbbox())
                 self.assertEqual(frame["issues"], [])
+                self.assertEqual(frame["changed_pixels"], 0)
 
 
 @unittest.skipUnless(os.environ.get("PIMAT_TEST_BROWSER") == "1", "use the browser check")

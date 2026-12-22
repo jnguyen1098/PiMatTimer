@@ -11,6 +11,7 @@ import tarfile
 from html import escape
 from io import BytesIO
 
+from miniscreen import pixel_changes
 from practice import BASE
 
 PORT = 18766
@@ -119,6 +120,12 @@ def write_report(out, frames, version, *, replay=False):
                 )
             extra = f"<details open><summary>Compare with original</summary>{extra}</details>"
         title = escape(frame["title"])
+        if not replay:
+            changed = pixel_changes(frame)
+            if changed is None and "Missing pixel comparison" not in frame["issues"]:
+                frame["issues"].append("Missing pixel comparison")
+            elif changed and not frame["issues"]:
+                frame["issues"].append(f"{changed} pixels differ from the original")
         bad = bool(frame["issues"])
         count += int(bad)
         issues = "".join(f"<li>{escape(x)}</li>" for x in frame["issues"])
@@ -133,7 +140,7 @@ def write_report(out, frames, version, *, replay=False):
           </article>""")
     style = (BASE / "webserver/static/screen.css").read_text(encoding="utf-8")
     description = (
-        "Replay checks the requested events and expectations."
+        "Replay checks events, expectations and layout. No historical pixels were compared."
         if replay
         else "Checks cover buttons, timer behaviour and the original screen pixels. "
         "Long scrambles can clip in the original layout."
