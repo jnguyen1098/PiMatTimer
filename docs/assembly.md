@@ -2,6 +2,19 @@
 
 The [original PiMat enclosure](../hardware/original/) was designed around a Raspberry Pi 3B+ and a specific power bank. For the physical assembly sequence, see the [designer's video](https://www.youtube.com/watch?v=LZwOhX_NJJk). The Pi 4 version is still in design.
 
+## What is actually in the two builds
+
+| Item | Evidence | Still unknown |
+| --- | --- | --- |
+| Assembled Pi 3B+ | 480 × 320 desktop and MHS SPI configuration, working display, touch menu and both pads in a supervised [temporary run](findings/2026-12-21-armhf-rehearsal.md) | Printed panel ID and revision, physical left/right assignment, ground pins, fasteners and clearances |
+| Original supply | Intermittent [undervoltage at idle](findings/2026-12-21-pi3-baseline.md), even with the timer closed | Bank label and 5 V rating, cable, rocker type, DC rating, contact map and cause of the drop |
+| Dismantled Pi 4 timer | The owner reports poor fit and slower visible updates | Which panel, cables and prints remain, first point of contact, layout, physical response and cause of lag |
+| Separate development board | Raspberry Pi 4B Rev 1.1, headless test setup, [application and storage measurements](findings/2026-12-20-pi4-baseline.md) | Physical screen, pad harness and battery performance |
+
+Treat the development board and the dismantled timer as separate evidence until their parts can be matched. Keep the assembled Pi 3 closed. With power off, one photo per side of the loose board and panel next to a scale, plus an outside view of each visible label, gives the most information with the least disturbance. Record hidden markings as unknown. There is no need to disturb the Pi 3 for those views.
+
+For the loose Pi 4, photograph the power lead fully seated with the far end disconnected and note the first contact on any surviving case piece. Record the direction the cover opens and which wires cross that parting line. Include the bank's output line for the exact port and the switch's DC marking only if visible from outside. Do not remove a working panel for identification.
+
 ## Before opening an existing timer
 
 If the OS responds, shut it down cleanly. Disconnect power before moving the card or any wiring. Photograph the display header orientation, rocker terminals, power cable and both pad leads before disconnecting them. Label the leads by side.
@@ -15,7 +28,7 @@ The [designer's bill of materials](https://docs.google.com/spreadsheets/d/14nu7O
 | Computer and display | Pi 3B+ and 3.5-inch touch panel | Board outline, display revision, header alignment and installed height |
 | Power | Charmast 10,000 mAh bank and rocker switch | Bank dimensions, connector, cable path and output rating |
 | Pads | Two Cherry-style keyboard switches, four additional switch springs and jumper wires | Pad travel and independent switch operation |
-| Case | Four M3 screws and nuts | The designer used M3 × 8 mm screws |
+| Case | Four M3 screws and nuts | The designer used M3 × 8 mm case screws. Keep them out of the smaller Pi mounting holes |
 
 ## Bring-up sequence
 
