@@ -42,8 +42,14 @@ def archive(root=BASE):
                     raise ValueError(f"Expected a regular candidate file: {path}")
                 name = path.relative_to(root).as_posix()
                 data = path.read_bytes()
-                # Git's text checkout policy differs on Windows. Preserve binary reserves.
-                if not name.startswith("resources/"):
+                # Match Git's text checkouts. Some .txt reserves contain NULs and are binary.
+                text_reserve = (
+                    name.startswith("resources/scrambles")
+                    and path.suffix == ".txt"
+                    and data.isascii()
+                    and b"\x00" not in data
+                )
+                if not name.startswith("resources/") or text_reserve:
                     data = data.replace(b"\r\n", b"\n")
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)

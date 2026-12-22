@@ -83,6 +83,34 @@ class CoverageTests(unittest.TestCase):
             (root / "test_new.py").write_text("new content")
             self.assertNotEqual(data, candidate.archive(root))
 
+    def test_text_reserves_travel_as_lf_while_binary_resources_and_source_files_stay_intact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            resources = root / "resources"
+            resources.mkdir()
+            payloads = {
+                "logo.gif": b"GIF89a\r\n",
+                "scrambles222.txt": b"R\r\n\x00L\r\n",
+                "scrambles333.txt": b"R\r\n\xffL\r\n",
+                "scrambles444.txt": b"Rw F'\r\nL2\r\n",
+            }
+            for name, data in payloads.items():
+                (resources / name).write_bytes(data)
+            windows = candidate.archive(root)
+            with tarfile.open(fileobj=io.BytesIO(windows), mode="r:gz") as bundle:
+                for name, data in payloads.items():
+                    member = bundle.extractfile("resources/" + name)
+                    assert member is not None
+                    self.assertEqual(
+                        member.read(), b"Rw F'\nL2\n" if name == "scrambles444.txt" else data
+                    )
+                    self.assertEqual((resources / name).read_bytes(), data)
+            text = resources / "scrambles444.txt"
+            text.write_bytes(b"Rw F'\nL2\n")
+            self.assertEqual(candidate.archive(root), windows)
+            text.write_bytes(b"Rw B'\nL2\n")
+            self.assertNotEqual(candidate.archive(root), windows)
+
     def test_wrong_candidate_identity_is_a_failure(self):
         with patch("candidate.subprocess.run") as run:
             run.return_value = Mock(stdout=b'{"sha256":"wrong","ok":true}', returncode=0)
