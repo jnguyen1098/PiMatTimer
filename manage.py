@@ -20,6 +20,7 @@ USAGE = """Choose a PiMatTimer command
   prepare                          install the pinned Chromium test browser
   quality                          run lint, formatting, typing and syntax checks
   package VERSION                  build pinned online installers and checksums
+  package armhf                    build and rehearse the 32-bit side-by-side installer
   verify changes                   test this working copy on the desktop and Pi
   ci                               run all checks on Linux without a Pi or SSH
   record                           save inputs from the running virtual screen
@@ -98,6 +99,10 @@ def main(args):
         print(USAGE)
         return 0
     action, *rest = args
+    if args == ["package", "armhf"]:
+        from armhf import package as package_armhf
+
+        return package_armhf()
     if action == "package" and len(rest) == 1:
         from downloads import package
 

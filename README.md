@@ -6,6 +6,8 @@ A two-pad speedcubing timer for the Raspberry Pi, based on [Michael's original P
 
 ## Install
 
+**Original Pi 3B+ still running Raspbian 10?** The [side-by-side installer](docs/development.md#keep-an-original-32-bit-mat) builds a private Python runtime on a spare Pi and adds a second desktop shortcut. It leaves the old launcher and operating system in place. Each timer keeps its own history after the first copy.
+
 Choose the download for your device. Both installers need an internet connection, Python 3.11 or newer and a regular user account. They fetch the exact revision of this prerelease. The wired installation still needs a test on an assembled mat.
 
 | Use | Download and run |

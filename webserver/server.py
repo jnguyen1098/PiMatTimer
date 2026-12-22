@@ -34,7 +34,8 @@ def download(puzzle):
 @app.route("/screenshot")
 def screenshot():
     try:
-        png = check_output(["scrot", "-"], timeout=5)
+        capture = app.config.get("CAPTURE_PNG")
+        png = capture() if capture else check_output(["scrot", "-"], timeout=5)
     except (OSError, CalledProcessError, TimeoutExpired):
         abort(503, "Screen capture requires scrot and an X11 display.")
     return send_file(

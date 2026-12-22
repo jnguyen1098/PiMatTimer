@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Build and rehearse a separate 32-bit installer for an original Pi 3B+ with Raspbian 10. Keep the existing launcher, settings and solves, then open either timer with its own history.
+
 ## v1.0.0
 
 First packaged prerelease of this fork. The wired setup still needs a test on a physical mat. The original Tk interface, pad sequence, inspection, artwork and LAN page are unchanged.
