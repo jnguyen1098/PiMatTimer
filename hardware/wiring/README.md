@@ -59,6 +59,8 @@ Remove all supply and peripheral connections. Unplug the harness from the Pi and
 
 Wiggle each plug and repeat. Check signal-to-signal isolation with both switches released. Verify each wire end to end and isolation from power rails and adjacent contacts before connecting anything. The two proposed [ground pins](https://pinout.xyz/pinout/ground) are common **on the Pi**. This is why the disconnected test matters. For three-terminal switches identify COM and NO by continuity. Do not assume lug position or wire colour.
 
+The [first Pi 4 build](../../docs/assembly.md#first-pi-4-build) had one unreliable pad after closure. Repeat this table with the pad cap, damping, springs and cover fitted before reconnecting electronics. A change after fitting the cap warrants checking travel and interference. A change when the leads move warrants checking terminations. Either symptom needs a repeatable result before assigning a cause.
+
 ## Power remains unqualified
 
 [The Pi 4B supply recommendation](https://pip-assets.raspberrypi.com/categories/1261-transitioning/documents/RP-003475-WP-1-Transitioning%2520from%2520Pi%25203%2520to%2520Pi%25204.pdf) is 5 V class, 3 A over USB-C. The 3B+ reference is 2.5 A. The listed MHS3528 panel draws 0.16 A at 5 V (0.8 W). Count a header-powered panel once **within** the whole system load. The 3 A supply recommendation is not a measurement of what the bare Pi draws. Neither battery capacity in mAh nor a higher-voltage fast-charge rating establishes continuous 5 V output.

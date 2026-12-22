@@ -24,6 +24,18 @@ Keep the deck flat on the bed, posts up. Lay the separate bezel flat on its broa
 4. Route A4, fit and remove the lid, then check A5 again. Lift the lid straight up to reach each latch. Unplug one pair at a time by the housing. A loose trial with no pads cannot establish pad travel. Repeat A4 with both mechanisms on the real assembly.
 5. For any contact, note both surfaces, X/Y location, how far short the part sits and the direction it must move. Photograph that point with a scale. Repeat the failed operation after the change and check previously passing interfaces again. A trial frame is not a powered enclosure.
 
+## Reproduce the 2023 failure modes
+
+The [first Pi 4 build](https://github.com/mrusse/PiMatTimer/discussions/4) had problems that appeared only after parts came together. Preserve one off-case measurement for comparison. Stop if seating a part would require bending the board, screen or case.
+
+| Where | Check on the next assembly | Fail if |
+| --- | --- | --- |
+| USB / Ethernet to card edge | With the board resting on all four seats, check both outer connectors and the opposite card end at the same time. Then try the normal insertion and removal path. | Clearing one wall lifts a corner, traps the card or forces the board to rotate. |
+| Top of display | With power off, compare the height under each corner of the bezel to the support plane. Fit it without screws and check all posts bear. On a supported, powered test setup later, observe the pointer hands off, then tap the centre and all corners. Power down, disconnect and fit the bezel. Repeat the touch test after restarting. | A corner carries the lid, the cursor moves on its own, or any point stops registering correctly. |
+| Left and right pad | With both pairs unplugged from electronics, repeat the [continuity check](../wiring/#disconnected-continuity-test) before and after fitting the covers. Press at the centre and each outer corner. Check the opposite pair and gently move each wire within its normal slack. | A released pad stays closed, the other pad changes, a press is missed, or a lead catches a moving part. Check damping material, spring seats and the cap skirt for rubbing. |
+
+If a fault appears only with the cover fitted, recheck it with the cover removed. Change one thing at a time, with power disconnected for every mechanical change. Keep the screen revision and driver fixed for this comparison. Test visible refresh separately.
+
 ## Before closing a full enclosure
 
 Recheck the [assembly and original hardware](../../docs/assembly.md) against the chosen revision. Verify support under the screen, strain relief, screw lengths, nut capture and both switch and spring paths. Establish a safe supply path before power-up. Keep a record of which items came from the original design, which changed and which fit trial covers each change. Retain attribution with all derivatives.
@@ -32,7 +44,7 @@ Recheck the [assembly and original hardware](../../docs/assembly.md) against the
 
 Use the same Pi 4, stable supply, display size, orientation, timer revision, disposable data path, scramble reserve and input method for each trial. Begin with the normal desktop working locally. Use the original 480 × 320 timer. Keep personal solve data out of the test. The [virtual comparison](../../docs/ci.md) cannot measure when the glass changes.
 
-1. Record the exact panel markings, driver, date, board revision, OS, power and [panel diagnostics](../../docs/development.md#check-a-display-path) before and after each series. Record any differences in display driver, desktop, cable, storage, clock or input. Never move the card from the working timer to run these tests.
+1. First check idle pointer stability and corner taps with and without the bezel as described above. Record the exact panel markings, driver, date, board revision, OS, power and [panel diagnostics](../../docs/development.md#check-a-display-path) before and after each series. Record any differences in display driver, desktop, cable, storage, clock or input. Never move the card from the working timer to run these tests.
 2. Film the input and the whole screen together. Use a fixed high frame rate with short exposure. Check the recording for duplicated frames and use capture timestamps for variable rate footage. A visible key or pad movement is only a proxy for the electrical edge. Use the same reference point across runs.
 3. Try a desktop interaction, then one warm-up solve and ten recorded repetitions of each transition. Film both pads down to green, release to running, both down to red and release to idle. Separately try opening the gear menu and returning. Include fast repeats and note missed events. Change the panel and required driver only, then repeat. If only one panel is available, report a single baseline.
 4. For each event note the reference frame, first changed pixels and first complete new frame. At constant rate, elapsed ms = 1,000 × frame difference / capture fps. At 240 fps a frame is 4.17 ms. Keep the range, median, worst observation and failures for each transition. A ten-sample maximum is a poor estimate of a population tail. Keep slow and incomplete trials visible.
