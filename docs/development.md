@@ -54,6 +54,10 @@ Read the timestamped `previews/panel-*.json` on the computer. `fps` counts chang
 
 To try the change interactively with the pad wires disconnected, run `py manage.py panel live` and open the [existing local preview](http://127.0.0.1:18766/). The browser controls the same disposable Tk session that feeds the LCD. Use F and J or tap the virtual pads. **Reset demo** replaces the disposable session. **End preview** closes it and restores the prior framebuffer. Leave the LCD connected throughout. The Pi's physical pad and touch inputs stay outside this test. Browser timing includes the SSH link and differs from the timed comparison.
 
+To watch later, run `py manage.py panel record`. This also temporarily uses the physical panel. It records two separate five-second solves with full redraws and center-first updates. Open the reported `previews/panel-record-*.html` in a recent browser. **Whole solve** plays at real speed. **Slow stop** aligns the second press and replays the transition at one eighth speed. The page works offline, even after the Pi is off. The companion JSON contains the readings, timings, candidate identity, expected and observed hashes, and the extent of any differences.
+
+The replay includes external changes such as a blinking console cursor. Its extra reads affect timing. Use `panel benchmark` for comparisons. The existing `record` command captures input events for deterministic replay and **Record clip** saves the browser canvas. Only `panel record` reads back each LCD transfer.
+
 ### Opt in on a wired Pi 4
 
 A wired checkout with this code can run `python3 timer.py panel`. With the matching installed launcher, use `pimattimer wired panel`. Close the ordinary timer first. This is a **real** wired session with the usual solve data and LAN export. Use a dedicated 480×320 X11 display with working touch and a separate SPI framebuffer. Pillow must support X11 capture. The copier mirrors the entire display, so a shared desktop or X server drawing directly to that same framebuffer is unsuitable.
@@ -109,7 +113,7 @@ Run `py manage.py check browser live` on Windows or `python3 manage.py check dis
 
 `timing.py` handles pad edges and `practice.py` owns solve state and persistence. One background Node process reuses the active puzzle's solver tables. Cold starts and generator errors fall back to bundled moves. The 3×3 net is drawn once in memory.
 
-On the headless Pi 4, preparing a 3×3 picture went from about one second to about 1.4 ms. Physical LCD refresh and touch lag still need a panel test. See the [Pi 4 measurements and test procedure](findings/2026-12-20-pi4-baseline.md).
+On the headless Pi 4, preparing a 3×3 picture went from about one second to about 1.4 ms. The attached panel test measures through the SPI driver flush. Optical response and physical touch lag still need a separate check. See the [Pi 4 measurements and test procedure](findings/2026-12-20-pi4-baseline.md).
 
 ## Prepare a download
 

@@ -28,6 +28,7 @@ USAGE = """Choose a PiMatTimer command
   panel [pi]                       inspect local or development Pi display and power settings
   panel benchmark                  temporarily drive the Pi 4 LCD with disposable solves
   panel live                       mirror the disposable browser preview to the Pi 4 LCD
+  panel record                     record two Pi 4 LCD runs for side-by-side replay
   record                           save inputs from the running virtual screen
   replay inspection|minute|recording  exercise a scenario on the Pi
   latency                          measure mock pad edges to Tk pixels on the Pi
@@ -174,7 +175,7 @@ def main(args):
 
             print(json.dumps(panel(), indent=2))
             return 0
-        if rest[0] not in ("pi", "benchmark", "live") or len(rest) > 3:
+        if rest[0] not in ("pi", "benchmark", "live", "record") or len(rest) > 3:
             raise ValueError(USAGE)
         target = rest[1] if len(rest) > 1 else "pimat4.local"
         options = ssh_options(target, rest[2] if len(rest) > 2 else None)
@@ -182,9 +183,11 @@ def main(args):
             from preview import run
 
             return run("panel", options, target)
-        if rest[0] == "benchmark":
+        if rest[0] in ("benchmark", "record"):
             from workbench import benchmark_panel
 
+            if rest[0] == "record":
+                return benchmark_panel(options, target, record=True)
             return benchmark_panel(options, target)
         # Send only the read-only probe, even if the spare Pi has an older checkout.
         try:

@@ -212,11 +212,22 @@ def experiment(ssh, target, scenario=None, out=OUT):
     return finish({**report, **run}, action, start, out)
 
 
-def benchmark_panel(ssh, target, out=OUT):
-    """Run the physical comparison separately from the read-only display probe."""
+def benchmark_panel(ssh, target, out=OUT, *, record=False):
+    """Separate timed trials from the more expensive readback replay."""
     start = perf_counter()
     data = candidate.archive()
     report = identity(data)
-    run = attempt(candidate.remote, ssh, target, data, "panel")
-    name = "panel-" + report["timestamp"].replace(":", "").replace(".", "")
-    return finish({**report, **run}, name, start, out)
+    action = "panel-record" if record else "panel"
+    name = action + "-" + report["timestamp"].replace(":", "").replace(".", "")
+    report.update(attempt(candidate.remote, ssh, target, data, action))
+    if record and report.get("ok"):
+        from preview import write_panel_review
+
+        out.mkdir(parents=True, exist_ok=True)
+        path = out / f"{name}.html"
+        try:
+            write_panel_review(path, report)
+            report["review"] = str(path)
+        except (OSError, KeyError, ValueError) as exc:
+            report.update(ok=False, error=str(exc))
+    return finish(report, name, start, out)

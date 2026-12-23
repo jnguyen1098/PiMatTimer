@@ -28,6 +28,8 @@ Tk stays the only renderer. In explicit panel mode, timer changes schedule a not
 
 `panel_lab.py` runs this same worker around the isolated mat, using the system monotonic clock and a temporary history. `verification.py` only dispatches that physical experiment explicitly. The regular tests use in-memory destinations and compare every reference image both before and after encoding.
 
+`panel record` adds a read from the same locked framebuffer after each flush. Each trial stores the complete sequence as little-endian RGB565. Each frame is XORed with its predecessor, starting from zero. The concatenated bytes are compressed with zlib and Base64 encoded after timing ends. `preview.py` embeds this stream, the relative read times, the offline template and the small browser player in one local HTML file. The browser never synthesizes an intermediate digit or requests the Pi's address.
+
 ## Keep storage separate
 
 | Mode | Location | Hardware and network access |

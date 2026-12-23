@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PiMatTimer · The last hundredth</title>
+<style>@@STYLE@@</style>
+</head>
+<body><main>
+<header><b>PiMatTimer</b><span>Raspberry Pi 4B &nbsp; / &nbsp; 480 × 320 &nbsp; / &nbsp; SPI</span></header>
+<h1>How soon do the digits turn red?</h1>
+<p>Two real timer runs, lined up at the stop signal. Watch the numbers, then the scramble and controls.</p>
+<section class="pair" aria-label="Side by side replay">
+<article>
+<div class="info"><h2>Full screen</h2><span id="cnt0">Loading…</span></div>
+<canvas width="480" height="320" aria-label="Original full-screen transfers"></canvas>
+<dl id="stats0"></dl>
+</article>
+<article>
+<div class="info"><h2>Changed rows · digits first</h2><span id="cnt1">Loading…</span></div>
+<canvas width="480" height="320" aria-label="Center-first partial transfers"></canvas>
+<dl id="stats1"></dl>
+</article>
+</section>
+<div class="modes"><div class="controls">
+<button id="slow" disabled>Slow stop</button>
+<button id="full" disabled>Whole solve</button>
+<button id="play" disabled>Play</button>
+<select aria-label="Playback speed" id="speed"><option value="0.125">⅛×</option><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+</div><output id="clock">Loading…</output></div>
+<div class="track"><input type="range" id="time" aria-label="Milliseconds relative to stop" disabled min="-5500" max="1000" step="1"><i id="edge"></i></div>
+<div class="meta"><span id="start"></span><span class="stop">Vertical line = stop signal</span><span id="finish"></span></div>
+<p id="note" role="status">Decoding the saved framebuffer readings…</p>
+<details><summary>How to read this replay</summary>
+<p>Each frame contains the bytes read back from the Pi’s display memory just after a driver flush. Both runs use the same Pi, the same SPI configuration and the original Tk app. The test uses simulated pad signals and temporary solves. The controls here are for the recording only.</p>
+<p>Zero is the second simulated pad press that stops the timer. “First red” is the first finished transfer containing red digits. “All rows” is the last transfer of that same update. “Updates/s” counts distinct running times that finished before the stop. The last reading stays on screen briefly for review.</p>
+<p>These are two instrumented runs. Reading the framebuffer adds work. Use the repeated runs for performance comparisons. Use a camera to check the LCD’s optical response, tearing and scanout. Independent runs can have different scrambles and final hundredths.</p>
+<p id="raw"></p></details></main>
+<script type="application/json" id="record">@@RECORD@@</script>
+<script>@@SCRIPT@@</script></body></html>

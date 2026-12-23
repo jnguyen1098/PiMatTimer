@@ -85,6 +85,7 @@ def quality():
         "format": [*py, "ruff", "format", "--check", "--no-cache", *checked],
         "types": [*py, "mypy", "--no-incremental", "--cache-dir", os.devnull, *checked],
         "javascript": ["node", "--check", "webserver/static/screen.js"],
+        "panel javascript": ["node", "--check", "webserver/static/panel.js"],
     }
     if sys.platform.startswith("linux"):
         checks["installer"] = ["bash", "-n", "install.sh"]

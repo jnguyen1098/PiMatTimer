@@ -364,6 +364,59 @@ class PhysicalLayoutTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("PIMAT_TEST_BROWSER") == "1", "use the browser check")
 class ViewerTests(unittest.TestCase):
+    def test_offline_lcd_recording_uses_readbacks_and_aligns_the_stop(self):
+        from playwright.sync_api import sync_playwright
+
+        from framebuffer import LENGTH
+        from panel_lab import encode_frames
+        from preview import write_panel_review
+
+        black, red = bytes(LENGTH), b"\x00\xf8" * (LENGTH // 2)
+
+        def trial(method, start, lag):
+            rows = [{"readback_ms": start - 300}, {"readback_ms": start + lag}]
+            stream = encode_frames(rows, [(black, 0, black), (red, 0, red)])
+            return dict(
+                method=method,
+                writes=rows,
+                frames_zlib_xor_b64=stream,
+                edges_ms={"stopped": start},
+                stop_ms=lag,
+                stop_complete_ms=lag,
+                fps=10.0,
+            )
+
+        report = dict(
+            ok=True,
+            candidate="a" * 64,
+            clock_setting="core_freq_fixed=0",
+            trials=[trial("full", 4100, 215), trial("center", 5800, 55)],
+        )
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            path = Path(tmp) / "review.html"
+            write_panel_review(path, report)
+            browser = pw.chromium.launch(downloads_path=tmp)
+            try:
+                page = browser.new_page()
+                page.context.set_offline(True)
+                page.goto(path.resolve().as_uri())
+                page.wait_for_selector("body[data-ready='1']")
+                readings = page.locator("canvas").evaluate_all(
+                    "cs=>cs.map(c=>[c.width,c.height,c.getContext('2d').getImageData(0,0,1,1).data[0]])"
+                )
+                self.assertEqual(readings, [[480, 320, 0], [480, 320, 255]])
+                page.click("#slow")
+                self.assertEqual(page.locator("#speed").input_value(), "0.125")
+                page.wait_for_function(
+                    "()=>document.querySelector('#clock').textContent.includes('after stop')"
+                )
+                page.locator("#time").fill("0")
+                self.assertEqual(page.locator("#play").inner_text(), "Play")
+                page.set_viewport_size({"width": 375, "height": 710})
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            finally:
+                browser.close()
+
     def test_keyboard_tap_png_and_webm(self):
         from threading import Thread
 

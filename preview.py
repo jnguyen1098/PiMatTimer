@@ -98,6 +98,43 @@ def bundle():
     return buf.getvalue()
 
 
+def write_panel_review(path, report):
+    """Make an offline replay from raw RGB565 readings. Leave the benchmark free of readbacks."""
+    from results import replace_bytes
+
+    if [t["method"] for t in report["trials"]] != ["full", "center"]:
+        raise ValueError("Expected one full and one center-first recording")
+    trials, different, count = [], 0, 0
+    for trial in report["trials"]:
+        rows = trial["writes"]
+        times = [round(w["readback_ms"] - trial["edges_ms"]["stopped"], 3) for w in rows]
+        if not times or times[0] >= 0 or times[-1] <= 0 or any(a >= b for a, b in zip(times, times[1:])):
+            raise ValueError("Missing or unordered LCD readings")
+        count += len(rows)
+        different += sum(w["diff_pixels"] > 0 for w in rows)
+        trials.append(
+            {
+                "bytes": trial["frames_zlib_xor_b64"],
+                "frames": times,
+                "first": trial["stop_ms"],
+                "all": trial["stop_complete_ms"],
+                "fps": trial["fps"],
+            }
+        )
+    details = (
+        f"All {count} readings retain the original 480 × 320 RGB565 pixels. "
+        f"{different} differed from the timer’s intended bytes. "
+        "The console cursor can write to the same memory. "
+        f"Source bundle {report['candidate'][:12]}. Clock setting {report['clock_setting']}."
+    )
+    base = BASE / "webserver"
+    page = (base / "templates/panel.html").read_text(encoding="utf8")
+    for token, name in (("STYLE", "panel.css"), ("SCRIPT", "panel.js")):
+        page = page.replace(f"@@{token}@@", (base / "static" / name).read_text(encoding="utf8"))
+    payload = json.dumps({"trials": trials, "details": details}, separators=(",", ":"), allow_nan=False)
+    replace_bytes(path, page.replace("@@RECORD@@", payload.replace("<", r"\u003c")).encode("utf8"))
+
+
 def save_frame(out, name, payload):
     data = base64.b64decode(payload, validate=True)
     if (

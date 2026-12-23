@@ -245,6 +245,11 @@ class AttachmentTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(manage.main(["panel", "benchmark"]), 0)
             run.assert_called_once_with(manage.ssh_options("pimat4.local", None), "pimat4.local")
+            run.reset_mock()
+            self.assertEqual(manage.main(["panel", "record"]), 0)
+            run.assert_called_once_with(
+                manage.ssh_options("pimat4.local", None), "pimat4.local", record=True
+            )
             probe.assert_called_once()
             with self.assertRaises(ValueError):
                 manage.main(["panel", "benchmark", "pi", "bad-ip"])
@@ -252,6 +257,67 @@ class AttachmentTests(unittest.TestCase):
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_recording_reads_the_actual_buffer_and_preserves_each_snapshot(self):
+        import base64
+        import hashlib
+        import zlib
+
+        from framebuffer import LENGTH
+        from panel_lab import encode_frames
+
+        first = b"\x1f\x00" * (LENGTH // 2)
+        second = bytearray(first)
+        second[12:14] = b"\xff\xff"  # A console write outside the intended change.
+        second[960:1920] = b"\x00\xf8" * 480
+        observations = [(first, 0, first), (bytes(second), 960, second[960:1920])]
+        rows: list[dict] = [{}, {}]
+        stream = encode_frames(rows, observations)
+        raw = zlib.decompress(base64.b64decode(stream, validate=True))
+        self.assertEqual(len(raw), 2 * LENGTH)
+        self.assertEqual(raw[:LENGTH], first)
+        self.assertEqual(bytes(a ^ b for a, b in zip(raw[:LENGTH], raw[LENGTH:])), second)
+        self.assertEqual(rows[1]["frame_sha256"], hashlib.sha256(second).hexdigest())
+        self.assertNotEqual(rows[1]["expected_sha256"], rows[1]["frame_sha256"])
+        self.assertEqual(rows[1]["diff_box"], [6, 0, 6, 0])
+        self.assertEqual(rows[0]["diff_pixels"], 0)
+        for incomplete in (observations[:1], [observations[0], (b"", 960, b"x")]):
+            with self.assertRaises(ValueError):
+                encode_frames([{}, {}], incomplete)
+
+    def test_benchmark_never_records_until_requested(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+
+        import panel_lab
+
+        read, write = Mock(), Mock()
+
+        def run(writer, method, duration, *, readback=None):
+            self.assertIs(writer, write)
+            self.assertIs(readback, read if recording else None)
+            return dict(
+                method=method, fps=20, run_bytes=1, run_flush_ms=2, stop_ms=3, stop_complete_ms=4
+            )
+
+        with (
+            patch.dict("os.environ", PIMAT_TEST_DISPLAY="1"),
+            patch.object(
+                panel_lab, "panel", return_value={"framebuffers": {"fb0": {}}, "spi": {"spi0.0": {}}}
+            ),
+            patch.object(panel_lab, "select_panel", return_value="fb0"),
+            patch.object(panel_lab, "firmware", return_value="core_freq_fixed=0"),
+            patch.object(panel_lab, "check_board", return_value={}),
+            patch.object(panel_lab, "panel_buffer", return_value=nullcontext((write, read))),
+            patch.object(panel_lab, "trial", side_effect=run),
+        ):
+            for recording in (False, True):
+                result = panel_lab.benchmark(record=recording)
+                methods = [t["method"] for t in result["trials"]]
+                expected = ["full", "bands", "center"]
+                self.assertEqual(methods, ["full", "center"] if recording else expected + expected[::-1])
+        write.assert_not_called()
+        read.assert_not_called()
+
     def test_count_distinct_running_frames_only_within_the_solve(self):
         from panel_lab import summarize
 

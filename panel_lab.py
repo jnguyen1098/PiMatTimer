@@ -1,5 +1,7 @@
 """Explicit live LCD experiment. Neither the test suite nor setup drives real hardware."""
 
+import base64
+import hashlib
 import os
 import subprocess
 import zlib
@@ -11,7 +13,7 @@ from threading import Event
 from time import monotonic_ns, process_time_ns, sleep
 
 from diagnostics import panel, snapshot
-from framebuffer import STRIDE, Renderer, capture, mirror_app, panel_output, select_panel
+from framebuffer import LENGTH, SIZE, STRIDE, Renderer, capture, mirror_app, panel_buffer, select_panel
 from lab import filesystem
 from miniscreen import virtual_mat
 
@@ -81,8 +83,49 @@ def check_board():
     return sensors
 
 
+def encode_frames(rows, frames):
+    """Compress readbacks after timing. Include console writes and other unexpected pixels."""
+    if not frames or len(rows) != len(frames):
+        raise ValueError("Missing framebuffer readings")
+    prior = 0
+    expected = bytearray(LENGTH)
+    encoder = zlib.compressobj(5)
+    chunks = []
+    for row, (frame, offset, block) in zip(rows, frames):
+        if len(frame) != LENGTH:
+            raise ValueError("Incomplete framebuffer reading")
+        expected[offset : offset + len(block)] = block
+        row["frame_sha256"] = hashlib.sha256(frame).hexdigest()
+        row["expected_sha256"] = hashlib.sha256(expected).hexdigest()
+        changed = [
+            start // 2 + x
+            for start in range(0, LENGTH, STRIDE)
+            if frame[start : start + STRIDE] != expected[start : start + STRIDE]
+            for x in range(SIZE[0])
+            if frame[start + 2 * x : start + 2 * x + 2] != expected[start + 2 * x : start + 2 * x + 2]
+        ]
+        row["diff_pixels"] = len(changed)
+        row["diff_box"] = None
+        if changed:
+            width = SIZE[0]
+            row["diff_box"] = [
+                min(i % width for i in changed),
+                changed[0] // width,
+                max(i % width for i in changed),
+                changed[-1] // width,
+            ]
+        # XOR with the preceding readback. Reset to zero at the start of each trial.
+        current = int.from_bytes(frame, "little")
+        chunks.append(encoder.compress((current ^ prior).to_bytes(LENGTH, "little")))
+        prior = current
+    chunks.append(encoder.flush())
+    return base64.b64encode(b"".join(chunks)).decode("ascii")
+
+
 class Trace:
-    def __init__(self, write, method):
+    def __init__(self, write, method, readback=None):
+        self.readback = readback
+        self.frames: list[tuple[bytes, int, bytes]] = []
         self.output = write
         self.renderer = Renderer(self.write, partial=method != "full", center_first=method == "center")
         self.pending: list[dict] = []
@@ -117,6 +160,9 @@ class Trace:
         self.output(offset, data)
         end = self.now()
         sent = counter("bytes_tx") - tx
+        if self.readback is not None:
+            self.frames.append((self.readback(), offset, data))
+            read_at = self.now()
         top, height = offset // STRIDE, len(data) // STRIDE
         digits = top < DIGITS[3] and top + height > DIGITS[1]
         self.pending.append(
@@ -132,6 +178,8 @@ class Trace:
                 "pixels": zlib.crc32(self.captured.crop(DIGITS).tobytes()) if digits else None,
             }
         )
+        if self.readback is not None:
+            self.pending[-1]["readback_ms"] = read_at
 
 
 def exercise(mat, worker, trace, duration):
@@ -178,12 +226,12 @@ def exercise(mat, worker, trace, duration):
     return edges, software, entries[0].value
 
 
-def trial(write, method, duration):
+def trial(write, method, duration, *, readback=None):
     before = check_board()
     parent = os.getenv("PIMAT_LATENCY_PARENT") or None
     with TemporaryDirectory(dir=parent) as folder, virtual_mat(solves=Path(folder) / "solves") as mat:
         storage = filesystem(folder)
-        trace = Trace(write, method)
+        trace = Trace(write, method, readback)
         done = Event()
         with ThreadPoolExecutor(max_workers=1) as pool:
             clocks = pool.submit(trace.sample_clocks, done)
@@ -196,7 +244,7 @@ def trial(write, method, duration):
             finally:
                 done.set()
             clocks.result()
-    return {
+    result = {
         "method": method,
         **summarize(trace.rows, edges),
         "before": before,
@@ -210,20 +258,27 @@ def trial(write, method, duration):
         "core_hz_at_ms": trace.clocks,
         "writes": trace.rows,
     }
+    if readback is not None:
+        result["frames_zlib_xor_b64"] = encode_frames(trace.rows, trace.frames)
+    return result
 
 
-def benchmark():
+def benchmark(*, record=False):
     if os.getenv("PIMAT_TEST_DISPLAY") != "1":
         raise RuntimeError("Use the isolated panel benchmark")
     report = panel()
     name = select_panel(report)
     fixed = firmware("get_config", "core_freq_fixed")
     trials = []
-    with panel_output() as write:
-        # Reverse the order in the second block to expose clock drift and warm-up effects.
-        methods = ("full", "bands", "center")
-        for method in (*methods, *reversed(methods)):
-            trials.append(trial(write, method, 4000))
+    with panel_buffer() as (write, read):
+        if record:
+            for method in ("full", "center"):
+                trials.append(trial(write, method, 5000, readback=read))
+        else:
+            # Reverse the order to expose clock drift and warm-up effects.
+            methods = ("full", "bands", "center")
+            for method in (*methods, *reversed(methods)):
+                trials.append(trial(write, method, 4000))
     keys = ("method", "fps", "run_bytes", "run_flush_ms", "stop_ms", "stop_complete_ms")
     return {
         "ok": True,

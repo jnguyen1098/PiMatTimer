@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory() as temp:
 
 
 def remote(ssh, target, data, action, scenario=None):
-    if action not in ("suite", "latency", "replay", "panel"):
+    if action not in ("suite", "latency", "replay", "panel", "panel-record"):
         raise ValueError("Unknown candidate check")
     digest = hashlib.sha256(data).hexdigest()
     cmd = "cd ~/PiMatTimer && exec python3 -B -c " + shlex.quote(BOOT) + f" {action} {digest}"

@@ -144,10 +144,10 @@ def publish(out, report, name="verification"):
 def worker(action):
     if action == "suite":
         return suite()
-    if action == "panel":
+    if action in ("panel", "panel-record"):
         from panel_lab import benchmark
 
-        return benchmark()
+        return benchmark(record=action == "panel-record")
     from lab import measure, replay
 
     if action == "latency":

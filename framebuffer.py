@@ -184,7 +184,7 @@ def mapped_output(memory, flush):
 
 
 @contextmanager
-def panel_output():
+def panel_buffer():
     """Explicit physical mode only. Require the real SPI parent and kernel pixel layout."""
     if not sys.platform.startswith("linux"):
         raise ValueError("Pi panel output requires Linux")
@@ -208,7 +208,13 @@ def panel_output():
         check_format(var, int((sysfs / "stride").read_text()))
         with mmap.mmap(fd, LENGTH, access=mmap.ACCESS_WRITE) as memory:
             with mapped_output(memory, lambda: os.fsync(fd)) as write:
-                yield write
+                yield write, lambda: bytes(memory)
+
+
+@contextmanager
+def panel_output():
+    with panel_buffer() as (write, _):
+        yield write
 
 
 def capture():
