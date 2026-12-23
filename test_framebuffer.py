@@ -191,6 +191,25 @@ class WorkerTests(unittest.TestCase):
 
 
 class AttachmentTests(unittest.TestCase):
+    def test_reject_wrong_x_display_before_opening_the_wired_session(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+
+        from framebuffer import run_panel
+
+        start = Mock(side_effect=AssertionError("opened GPIO and user session"))
+        write = Mock()
+        for image in (Image.new("RGB", (481, 320)), Image.new("L", (480, 320))):
+            with (
+                self.subTest(size=image.size, mode=image.mode),
+                patch("framebuffer.panel_output", return_value=nullcontext(write)),
+                patch("framebuffer.capture", return_value=image),
+                self.assertRaisesRegex(ValueError, "480x320"),
+            ):
+                run_panel(start)
+        start.assert_not_called()
+        write.assert_not_called()
+
     def test_attach_only_for_context_and_stop_on_error(self):
         from framebuffer import mirror_app
 

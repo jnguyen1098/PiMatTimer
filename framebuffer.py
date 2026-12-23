@@ -41,22 +41,29 @@ def check_format(var, stride):
         raise ValueError("Expected an unpanned 480x320 RGB565 framebuffer with stride 960")
 
 
-def spans(delta, first, stop):
-    """When the middle changes separately, send it first and skip the gaps.
+def check_image(image):
+    if image.size != SIZE or image.mode != "RGB":
+        raise ValueError("The panel needs a dedicated 480x320 RGB display")
 
-    Keep one transaction for a contiguous region. Small gaps seldom pay for
-    another flush since a modified page covers up to six LCD rows.
-    """
+
+def spans(previous, current, center_first):
+    """Find the changed RGB scan lines without allocating a full difference image."""
+    stride = SIZE[0] * 3
+    rows = [
+        offset // stride
+        for offset in range(0, len(current), stride)
+        if previous[offset : offset + stride] != current[offset : offset + stride]
+    ]
+    first, stop = rows[0], rows[-1] + 1
     middle = SIZE[1] // 2
-    if first < middle < stop and stop - first > SIZE[1] // 3:
-        _, rows = delta.getprojection()
+    if center_first and first < middle < stop and stop - first > SIZE[1] // 3:
+        # A modified page covers up to six rows. Keep short gaps in one transfer.
         groups: list[tuple[int, int]] = []
-        for y in range(first, stop):
-            if rows[y]:
-                if not groups or y - groups[-1][1] >= 14:
-                    groups.append((y, y + 1))
-                else:
-                    groups[-1] = (groups[-1][0], y + 1)
+        for y in rows:
+            if not groups or y - groups[-1][1] >= 14:
+                groups.append((y, y + 1))
+            else:
+                groups[-1] = (groups[-1][0], y + 1)
         for i, (top, bottom) in enumerate(groups):
             if top <= middle < bottom and 0 < i < len(groups) - 1:
                 return [(top, bottom), (first, groups[i - 1][1]), (groups[i + 1][0], stop)]
@@ -70,26 +77,22 @@ class Renderer:
         self.write = write
         self.partial = partial
         self.center_first = center_first
-        self.previous: Image.Image | None = None
+        self.previous: bytes | None = None
 
     def present(self, image):
-        if image.size != SIZE or image.mode != "RGB":
-            raise ValueError("The panel needs a dedicated 480x320 RGB display")
+        check_image(image)
+        current = image.tobytes()
+        if current == self.previous:
+            return False
         regions = [(0, SIZE[1])]
-        if self.previous is not None:
-            delta = ImageChops.difference(self.previous, image)
-            changed = delta.getbbox()
-            if changed is None:
-                return False
-            if self.partial:
-                first, stop = changed[1], changed[3]
-                regions = spans(delta, first, stop) if self.center_first else [(first, stop)]
+        if self.previous is not None and self.partial:
+            regions = spans(self.previous, current, self.center_first)
         # If a write or flush fails, the next attempt must repair the whole frame.
         self.previous = None
         for first, stop in regions:
             band = image if stop - first == SIZE[1] else image.crop((0, first, SIZE[0], stop))
             self.write(first * STRIDE, rgb565(band))
-        self.previous = image.copy()
+        self.previous = current
         return True
 
 
@@ -254,6 +257,7 @@ def mirror_app(app, renderer, *, grab=capture):
 def run_panel(factory):
     """Opt in before opening the timer's GPIO, session or network export."""
     with panel_output() as write:
+        check_image(capture())
         app = factory(keyboard=False)
         try:
             app.root.update_idletasks()
