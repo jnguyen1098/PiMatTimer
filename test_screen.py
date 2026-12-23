@@ -417,6 +417,18 @@ class ViewerTests(unittest.TestCase):
                 )
                 page.locator("#time").fill("0")
                 self.assertEqual(page.locator("#play").inner_text(), "Play")
+                # Reflow can precede the resize event, including when a scrollbar appears.
+                for width in (240, 620):
+                    marker = page.locator(".track").evaluate(
+                        """(track, width) => {
+                            track.style.width = width + "px";
+                            return track.querySelector("#edge").offsetLeft;
+                        }""",
+                        width,
+                    )
+                    # This fixture runs from -300 through +815 ms, with an 8 px thumb radius.
+                    self.assertAlmostEqual(marker, 8 + (width - 16) * 300 / 1115, delta=1)
+                page.locator(".track").evaluate("track => track.style.removeProperty('width')")
                 page.set_viewport_size({"width": 375, "height": 710})
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
             finally:

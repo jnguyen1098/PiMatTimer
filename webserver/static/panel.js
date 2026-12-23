@@ -84,10 +84,6 @@ function start(ms, end) {
   animation = requestAnimationFrame(step);
 }
 
-function mark() {
-  byId("edge").style.left = (8 + (controls.clientWidth - 16) * -begin / (finish - begin)) + "px";
-}
-
 async function main() {
   await Promise.all(record.trials.map(load));
   begin = Math.ceil(Math.max(...record.trials.map(t => t.frames[0])));
@@ -96,8 +92,9 @@ async function main() {
   controls.max = finish;
   byId("start").textContent = (begin / 1000).toFixed(2) + " s";
   byId("finish").textContent = "+" + (finish / 1000).toFixed(2) + " s";
-  mark();
-  window.addEventListener("resize", mark);
+  // The thumb moves between the two 8 px insets. Follow layout even before a resize event.
+  const stopFraction = -begin / (finish - begin);
+  byId("edge").style.left = `calc(8px + (100% - 16px) * ${stopFraction})`;
   const [left, right] = record.trials;
   const delta = Math.round(left.first - right.first);
   const faster = delta > 0 ? "changed rows" : "a full redraw";
