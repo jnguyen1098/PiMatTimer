@@ -27,6 +27,7 @@ USAGE = """Choose a PiMatTimer command
   fit solids                       check the unpowered trial in memory with build123d
   panel [pi]                       inspect local or development Pi display and power settings
   panel benchmark                  temporarily drive the Pi 4 LCD with disposable solves
+  panel live                       mirror the disposable browser preview to the Pi 4 LCD
   record                           save inputs from the running virtual screen
   replay inspection|minute|recording  exercise a scenario on the Pi
   latency                          measure mock pad edges to Tk pixels on the Pi
@@ -173,10 +174,14 @@ def main(args):
 
             print(json.dumps(panel(), indent=2))
             return 0
-        if rest[0] not in ("pi", "benchmark") or len(rest) > 3:
+        if rest[0] not in ("pi", "benchmark", "live") or len(rest) > 3:
             raise ValueError(USAGE)
         target = rest[1] if len(rest) > 1 else "pimat4.local"
         options = ssh_options(target, rest[2] if len(rest) > 2 else None)
+        if rest[0] == "live":
+            from preview import run
+
+            return run("panel", options, target)
         if rest[0] == "benchmark":
             from workbench import benchmark_panel
 

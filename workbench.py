@@ -213,7 +213,7 @@ def experiment(ssh, target, scenario=None, out=OUT):
 
 
 def benchmark_panel(ssh, target, out=OUT):
-    """Only this explicit action writes to the development display."""
+    """Run the physical comparison separately from the read-only display probe."""
     start = perf_counter()
     data = candidate.archive()
     report = identity(data)

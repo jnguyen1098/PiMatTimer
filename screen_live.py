@@ -102,7 +102,19 @@ class Quiet(WSGIRequestHandler):
             super().log_request(code, size)
 
 
-def serve(version):
+def fresh(stack, write=None):
+    mat = stack.enter_context(virtual_mat())
+    recorder = Recorder()
+    recorder.attach(mat.app.session)
+    worker = None
+    if write is not None:
+        from framebuffer import Renderer, mirror_app
+
+        worker = stack.enter_context(mirror_app(mat.app, Renderer(write)))
+    return mat, recorder, worker
+
+
+def serve(version, *, panel=False):
     """Serialize all reads, GPIO edges and screen taps on Tk's owning thread."""
     pending: Queue = Queue(maxsize=24)
     done = Event()
@@ -119,14 +131,15 @@ def serve(version):
         finally:
             done.set()
 
-    def fresh(stack):
-        mat = stack.enter_context(virtual_mat())
-        recorder = Recorder()
-        recorder.attach(mat.app.session)
-        return mat, recorder
+    with ExitStack() as devices, ExitStack() as stack:
+        write = None
+        if panel:
+            if os.getenv("PIMAT_TEST_DISPLAY") != "1":
+                raise RuntimeError("Use the disposable panel preview")
+            from framebuffer import panel_output
 
-    with ExitStack() as stack:
-        mat, recorder = fresh(stack)
+            write = devices.enter_context(panel_output())
+        mat, recorder, worker = fresh(stack, write)
         app = create_app(submit, version)
         with make_server("127.0.0.1", PORT, app, threaded=True, request_handler=Quiet) as server:
             Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
@@ -135,6 +148,8 @@ def serve(version):
             try:
                 while not done.is_set():
                     mat.pump(0)
+                    if worker is not None:
+                        worker.check()
                     try:
                         event, reply = pending.get(timeout=0.005)
                     except Empty:
@@ -161,7 +176,7 @@ def serve(version):
                                 done.set()
                         elif action == "reset":
                             stack.close()
-                            mat, recorder = fresh(stack)
+                            mat, recorder, worker = fresh(stack, write)
                         elif action == "end":
                             done.set()
                         reply.set_result({"ended": done.is_set()})
@@ -173,4 +188,4 @@ def serve(version):
 
 
 if __name__ == "__main__":
-    serve(sys.argv[1])
+    serve(sys.argv[1], panel=sys.argv[2:] == ["panel"])

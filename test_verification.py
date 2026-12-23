@@ -1,8 +1,13 @@
 """Application source bundles, verification gates and diagnostics are isolated from real data."""
 
 import base64
+import gzip
+import hashlib
 import io
 import json
+import os
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -16,6 +21,88 @@ import tooling
 import verification
 from miniscreen import compare_original
 from preview import write_report
+
+
+class TransferTests(unittest.TestCase):
+    """Only use disposable checkout files. The test receiver cannot reach any display."""
+
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.resources = self.path / "resources"
+        self.resources.mkdir()
+        self.file = self.resources / "scrambles333.txt"
+        self.payload = (b"R U R' F\n" * 9000) + bytes(range(256)) * 1000
+        self.file.write_bytes(self.payload)
+        (self.path / "timer.py").write_bytes(b"print(123)\n")
+
+    def receive(self, packet, original):
+        from candidate import RECEIVER
+
+        script = (
+            RECEIVER
+            + "\nimport sys\nsys.stdout.buffer.write(receive(sys.stdin.buffer.read(),sys.argv[1]))"
+        )
+        return subprocess.run(
+            [sys.executable, "-B", "-c", script, hashlib.sha256(original).hexdigest()],
+            cwd=self.path,
+            input=packet,
+            capture_output=True,
+            timeout=20,
+        )
+
+    def test_covered_unchanged_resources_require_byte_exact_reconstruction(self):
+        from candidate import archive, pack
+
+        self.file.write_bytes(os.urandom(150000))
+        full = archive(self.path)
+        small = pack(full)
+        self.assertLess(len(small), len(full) // 4)
+        self.assertEqual(self.receive(small, full).stdout, full)
+        edited = bytearray(self.file.read_bytes())
+        edited[-1] ^= 1
+        self.file.write_bytes(edited)
+        self.assertEqual(self.receive(small, full).returncode, 75)
+        self.assertEqual(self.receive(full, full).stdout, full)
+        self.assertEqual(self.receive(full[:-1], full).returncode, 1)
+
+    def test_normalized_windows_reserves_and_missing_file(self):
+        from candidate import archive, pack
+
+        self.file.write_bytes((b"R U2 R'\r\n" * 14000))
+        (self.resources / "scrambles444.txt").write_bytes(os.urandom(150000))
+        full = archive(self.path)
+        small = pack(full)
+        self.assertLess(len(small), len(full) // 4)
+        self.assertEqual(self.receive(small, full).stdout, full)
+        self.file.rename(self.resources / "unused.txt")
+        self.assertEqual(self.receive(small, full).returncode, 75)
+
+    def test_never_request_an_unrelated_file_or_retry_a_failed_application(self):
+        from candidate import archive, pack, remote
+
+        original = archive(self.path)
+        packet = b"PM1" + gzip.compress(b'[[0,"../other.txt",100]]\n')
+        self.assertEqual(self.receive(packet, original).returncode, 75)
+        self.assertEqual(pack(b"not an archive"), b"not an archive")
+        with patch("candidate.pack", return_value=b"PM1data"), patch("candidate.subprocess.run") as run:
+            run.side_effect = subprocess.CalledProcessError(1, ["ssh"])
+            with self.assertRaises(subprocess.CalledProcessError):
+                remote(["ssh"], "board", original, "panel")
+            run.assert_called_once()
+
+    def test_remote_fallback_sends_the_complete_original_once(self):
+        from candidate import archive, remote
+
+        original = archive(self.path)
+        report = {"sha256": hashlib.sha256(original).hexdigest(), "ok": True}
+        with patch("candidate.pack", return_value=b"PM1data"), patch("candidate.subprocess.run") as run:
+            run.side_effect = [
+                subprocess.CalledProcessError(75, ["ssh"]),
+                subprocess.CompletedProcess([], 0, json.dumps(report)),
+            ]
+            self.assertEqual(remote(["ssh"], "board", original, "panel"), report)
+            self.assertEqual(run.call_count, 2)
+            self.assertIn(original, run.call_args.kwargs["input"])
 
 
 class CoverageTests(unittest.TestCase):

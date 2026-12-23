@@ -57,9 +57,98 @@ def archive(root=BASE):
     return buf.getvalue()
 
 
+RESERVES = tuple("resources/scrambles" + str(i) * 3 + ".txt" for i in range(2, 8))
+
+# The management checkout may predate the delivery protocol. Send this receiver
+# with the existing SSH bootstrap, and never execute an unverified archive.
+RECEIVER = (
+    "RESERVES = "
+    + repr(RESERVES)
+    + "\n"
+    + r"""
+import gzip, io, json, hashlib, sys
+from pathlib import Path
+
+def unpack(payload, root):
+    if not payload.startswith(b"PM1"):
+        return payload
+    plan, body = gzip.decompress(payload[3:]).split(b"\n",1)
+    pos = 0
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf,mode="wb",mtime=0,compresslevel=2) as stream:
+        for gap, name, size in json.loads(plan):
+            if name not in RESERVES or gap < 0 or pos + gap > len(body):
+                raise ValueError("Invalid resource plan")
+            stream.write(body[pos:pos+gap])
+            pos += gap
+            path = root / name
+            if path.resolve() != path or not path.is_file():
+                raise ValueError("Missing original resource")
+            raw = path.read_bytes()
+            if len(raw) != size and raw.isascii() and b"\x00" not in raw:
+                raw = raw.replace(b"\r\n",b"\n")
+                if len(raw) != size:
+                    raw = raw.replace(b"\n",b"\r\n")
+            if len(raw) != size:
+                raise ValueError("Different resource length")
+            stream.write(raw)
+        stream.write(body[pos:])
+    return buf.getvalue()
+
+def receive(packet, expected):
+    try:
+        data = unpack(packet, Path.cwd())
+        if hashlib.sha256(data).hexdigest() == expected:
+            return data
+    except (OSError, ValueError, EOFError):
+        pass
+    if packet.startswith(b"PM1"):
+        print("Could not reuse the Pi's reserves. Sending the full package.", file=sys.stderr)
+        sys.exit(75)
+    sys.exit("Transfer did not match the source package.")
+"""
+)
+
+
+def pack(data):
+    """Omit the bodies of large scramble files without changing the candidate identity."""
+    if len(data) < 65536 or not data.startswith(b"\x1f\x8b"):
+        return data
+    raw = gzip.decompress(data)
+    chunks = []
+    holes = []
+    pos = 0
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
+        for item in tar:
+            if item.name not in RESERVES or not item.isfile() or item.size < 65536:
+                continue
+            start = item.offset_data
+            chunks.append(raw[pos:start])
+            holes.append([start - pos, item.name, item.size])
+            pos = start + item.size
+    if not holes:
+        return data
+    chunks.append(raw[pos:])
+    plain = json.dumps(holes).encode() + b"\n" + b"".join(chunks)
+    return b"PM1" + gzip.compress(plain, compresslevel=5, mtime=0)
+
+
+def transfer(data, send):
+    """Only a pre-launch reconstruction miss can request a second upload."""
+    packet = pack(data)
+    try:
+        return send(packet)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 75 or packet is data:
+            raise
+    return send(data)
+
+
 # Use the installed interpreter, but run only the uploaded candidate. HOME and
 # XDG_DATA_HOME belong to the temporary checkout. Git supplies the pinned baseline.
-BOOT = """
+BOOT = (
+    RECEIVER
+    + """
 import hashlib, io, json, os, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 from practice import data_home
@@ -71,10 +160,11 @@ if not active:
 store.check_source(active)
 _, python = store.paths(active)
 header = json.loads(sys.stdin.buffer.readline(128))
-data = sys.stdin.buffer.read(header["bytes"])
-digest = hashlib.sha256(data).hexdigest()
-if len(data) != header["bytes"] or digest != sys.argv[2]:
+packet = sys.stdin.buffer.read(header["bytes"])
+if len(packet) != header["bytes"]:
     sys.exit("Candidate transfer was incomplete.")
+data = receive(packet, sys.argv[2])
+digest = hashlib.sha256(data).hexdigest()
 with tempfile.TemporaryDirectory() as temp:
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         tar.extractall(temp, filter="data")
@@ -89,6 +179,7 @@ with tempfile.TemporaryDirectory() as temp:
     report = json.loads(result.stdout)
     print(json.dumps(dict(report, sha256=digest, active=active)))
 """
+)
 
 
 def remote(ssh, target, data, action, scenario=None):
@@ -96,14 +187,18 @@ def remote(ssh, target, data, action, scenario=None):
         raise ValueError("Unknown candidate check")
     digest = hashlib.sha256(data).hexdigest()
     cmd = "cd ~/PiMatTimer && exec python3 -B -c " + shlex.quote(BOOT) + f" {action} {digest}"
-    header = json.dumps({"bytes": len(data)}).encode() + b"\n"
-    result = subprocess.run(
-        [*ssh, target, cmd],
-        input=header + data + json.dumps(scenario).encode(),
-        stdout=subprocess.PIPE,
-        timeout=400,
-        check=True,
-    )
+
+    def send(packet):
+        header = json.dumps({"bytes": len(packet)}).encode() + b"\n"
+        return subprocess.run(
+            [*ssh, target, cmd],
+            input=header + packet + json.dumps(scenario).encode(),
+            stdout=subprocess.PIPE,
+            timeout=400,
+            check=True,
+        )
+
+    result = transfer(data, send)
     report = json.loads(result.stdout)
     if report.get("sha256") != digest:
         raise ValueError("Pi returned the wrong candidate identity")

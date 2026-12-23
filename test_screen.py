@@ -106,6 +106,46 @@ class ScreenChecks(unittest.TestCase):
                 "digits outside screen", (out / "last-failure.html").read_text(encoding="utf-8")
             )
 
+    def test_only_panel_live_requests_a_display_from_the_preview(self):
+        from unittest.mock import patch
+
+        from manage import main, ssh_options
+
+        with patch("preview.run", return_value=0) as run:
+            for args, mode in [
+                (["screen"], "screen"),
+                (["preview"], "preview"),
+                (["panel", "live"], "panel"),
+            ]:
+                self.assertEqual(main(args), 0)
+                run.assert_called_with(mode, ssh_options("pimat4.local", None), "pimat4.local")
+            with self.assertRaises(ValueError):
+                main(["panel", "live", "pi", "not-an-address"])
+            self.assertEqual(run.call_count, 3)
+        self.assertIn("framebuffer.py", FILES)
+
+    def test_live_panel_keeps_the_preview_on_loopback_and_supplies_the_explicit_mode(self):
+        from unittest.mock import patch
+
+        from preview import run
+
+        with (
+            patch("preview.bundle", return_value=b"demo"),
+            patch("preview.subprocess.Popen") as launch,
+            patch("builtins.print"),
+        ):
+            child = launch.return_value.__enter__.return_value
+            child.wait.return_value = 0
+            for mode in ("screen", "panel"):
+                self.assertEqual(run(mode, ["ssh"], "board"), 0)
+                command = launch.call_args.args[0]
+                self.assertIn("127.0.0.1:18766:127.0.0.1:18766", command)
+                self.assertEqual(command[-1].split()[-2], mode)
+                child.stdin.write.assert_called_with(b"4\n" + b"demo")
+            with self.assertRaises(ValueError):
+                run("invalid", ["ssh"], "board")
+            self.assertEqual(launch.call_count, 2)
+
     def test_only_app_source_and_reserves_leave_the_working_tree(self):
         self.assertIn("timer.py", FILES)
         for name in ("logo", "bar", "settingsicon", "infoicon", "recordicon", "pb", "empty"):
@@ -218,6 +258,49 @@ class PhysicalLayoutTests(unittest.TestCase):
             gc.collect()
             if enabled:
                 gc.enable()
+
+    def test_reopen_preview_with_an_in_memory_panel(self):
+        from contextlib import ExitStack
+        from threading import Event
+        from time import monotonic
+        from unittest.mock import patch
+
+        from framebuffer import rgb565
+        from screen_live import fresh
+
+        writes = []
+        ready = Event()
+        memory = bytearray(307200)
+
+        def write(offset, data):
+            memory[offset : offset + len(data)] = data
+            writes.append((offset, len(data)))
+            ready.set()
+
+        with patch("framebuffer.panel_output", side_effect=AssertionError("real panel")):
+            with ExitStack() as stack:
+                mat, _, mirror = fresh(stack)
+                self.assertIsNone(mirror)
+                self.assertIsNone(mat.app.panel)
+            for _ in range(2):
+                ready.clear()
+                with ExitStack() as stack:
+                    mat, recorder, mirror = fresh(stack, write)
+                    self.assertTrue(ready.wait(3))
+                    self.assertEqual(writes[-1], (0, 307200))
+                    self.assertEqual(memory, rgb565(mat.capture()[0]))
+                    ready.clear()
+                    mat.touch_button("Settings")
+                    limit = monotonic() + 3
+                    while monotonic() < limit:
+                        mat.pump(0.01)
+                        mirror.check()
+                        if ready.is_set() and memory == rgb565(mat.capture()[0]):
+                            break
+                    self.assertTrue(ready.is_set())
+                    self.assertEqual(memory, rgb565(mat.capture()[0]))
+                    self.assertFalse(mat.app.session.history.entries)
+                self.assertTrue(mat.closed)
 
     def test_simulated_device_actions_and_exit_are_contained(self):
         from unittest.mock import patch

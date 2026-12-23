@@ -11,6 +11,7 @@ import tarfile
 from html import escape
 from io import BytesIO
 
+from candidate import RECEIVER, transfer
 from miniscreen import pixel_changes
 from practice import BASE
 
@@ -18,6 +19,7 @@ PORT = 18766
 FILES = (
     "benchmark.py",
     "diagnostics.py",
+    "framebuffer.py",
     "miniscreen.py",
     "screen_live.py",
     "lab.py",
@@ -46,7 +48,9 @@ FILES = (
 
 # A size prefix leaves stdin open for the lifetime of an interactive session.
 # The Pi supplies the interpreter. Only the uploaded working files run inside Xvfb.
-BOOT = """
+BOOT = (
+    RECEIVER
+    + """
 import hashlib, io, os, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 from practice import data_home
@@ -57,18 +61,24 @@ if not active:
     sys.exit("Deploy the first Pi release to provide the preview environment.")
 _, python = store.paths(active)
 length = int(sys.stdin.buffer.readline(20))
-payload = sys.stdin.buffer.read(length)
-if len(payload) != length or hashlib.sha256(payload).hexdigest()[:12] != sys.argv[2]:
+packet = sys.stdin.buffer.read(length)
+if len(packet) != length:
     sys.exit("Incomplete screen preview upload.")
+payload = receive(packet, sys.argv[2])
 with tempfile.TemporaryDirectory() as temp:
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
         archive.extractall(temp, filter="data")
     cmd = ["xvfb-run", "-a", "-s", "-screen 0 480x320x24 -nolisten tcp", python, "-B", "-u"]
-    cmd += ["screen_live.py", sys.argv[2]] if sys.argv[1] == "screen" else ["miniscreen.py"]
+    if sys.argv[1] in ("screen", "panel"):
+        cmd += ["screen_live.py", sys.argv[2][:12], sys.argv[1]]
+    else:
+        cmd += ["miniscreen.py"]
     env = {**os.environ, "PIMAT_TEST_DISPLAY":"1", "PIMAT_HISTORY_REPO": str(Path.cwd()),
            "XDG_DATA_HOME":temp, "HOME":temp}
-    sys.exit(subprocess.call(cmd, cwd=temp, env=env))
+    code = subprocess.call(cmd, cwd=temp, env=env)
+    sys.exit(1 if code == 75 else code)  # Reserve 75 for a miss before launch.
 """
+)
 
 
 def bundle():
@@ -166,28 +176,41 @@ Check readability by eye. {description}</p>
 
 
 def run(action, ssh, target, out=BASE / "previews"):
-    if action not in ("preview", "screen"):
+    if action not in ("preview", "screen", "panel"):
         raise ValueError("Unknown preview mode")
     data = bundle()
-    version = hashlib.sha256(data).hexdigest()[:12]
-    payload = str(len(data)).encode() + b"\n" + data
+    digest = hashlib.sha256(data).hexdigest()
+    version = digest[:12]
     command = [*ssh]
-    if action == "screen":
+    interactive = action in ("screen", "panel")
+    if interactive:
         command += ["-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{PORT}:127.0.0.1:{PORT}"]
-    remote = "cd ~/PiMatTimer && exec python3 -B -c " + shlex.quote(BOOT) + f" {action} {version}"
+    remote = "cd ~/PiMatTimer && exec python3 -B -c " + shlex.quote(BOOT) + f" {action} {digest}"
     command.extend([target, remote])
     print("Testing working copy", version, flush=True)
-    if action == "screen":
+
+    def send(packet):
+        payload = str(len(packet)).encode() + b"\n" + packet
+        if not interactive:
+            return subprocess.run(
+                command, input=payload, stdout=subprocess.PIPE, timeout=150, check=True
+            )
         with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
             assert proc.stdin is not None
             try:
                 proc.stdin.write(payload)
                 proc.stdin.flush()
-                return proc.wait()
+                status = proc.wait()
+                if status == 75:
+                    raise subprocess.CalledProcessError(status, command)
+                return status
             except KeyboardInterrupt:
                 proc.stdin.close()
                 return proc.wait()
-    reply = subprocess.run(command, input=payload, stdout=subprocess.PIPE, timeout=150, check=True)
+
+    reply = transfer(data, send)
+    if interactive:
+        return reply
     frames = json.loads(reply.stdout)
     failures = write_report(out, frames, version)
     for frame in frames:
