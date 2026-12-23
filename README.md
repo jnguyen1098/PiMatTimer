@@ -47,4 +47,6 @@ Wired and keyboard data live separately under `~/.local/share/PiMatTimer` or `%L
 
 The [original enclosure](https://www.printables.com/model/240596-pimat-rubiks-cube-timer) fits the Pi 3B+. The Pi 4 enclosure is in development. The pads use GPIO19 and GPIO26, physical pins 35 and 37.
 
+For an already configured 480×320 Pi 4 SPI panel, see [live preview, recording and benchmark](docs/development.md#time-a-live-pi-4-lcd). These development commands use disposable solves. [Wired panel output](docs/development.md#opt-in-on-a-wired-pi-4) is opt-in on the current branch. The v1.0.0 download predates these commands.
+
 [Assembly](docs/assembly.md) · [Wiring](hardware/wiring/) · [Original files and licence](hardware/original/) · [Pi 4 CAD](hardware/cad/) · [Fit trials](hardware/prints/) · [Developer guide](docs/development.md) · [Agent guide](AGENTS.md)

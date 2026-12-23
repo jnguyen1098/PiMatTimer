@@ -123,11 +123,13 @@ def encode_frames(rows, frames):
 
 
 class Trace:
-    def __init__(self, write, method, readback=None):
-        self.readback = readback
+    def __init__(self, write, method, *, read, record=False):
+        self.readback = read if record else None
         self.frames: list[tuple[bytes, int, bytes]] = []
         self.output = write
-        self.renderer = Renderer(self.write, partial=method != "full", center_first=method == "center")
+        self.renderer = Renderer(
+            self.write, read=read, partial=method != "full", center_first=method == "center"
+        )
         self.pending: list[dict] = []
         self.zero = monotonic_ns()
         self.rows: list[dict] = []
@@ -150,6 +152,9 @@ class Trace:
 
     def present(self, image):
         if self.renderer.present(image):
+            if self.renderer.corrected:
+                # A console repair is not a new timer reading even if it crosses a digit.
+                self.pending[-1].update(repair=True, digit=None, pixels=None)
             # Expose the transition to the pad driver only after every strip completed.
             self.rows.extend(self.pending)
             self.pending.clear()
@@ -226,12 +231,12 @@ def exercise(mat, worker, trace, duration):
     return edges, software, entries[0].value
 
 
-def trial(write, method, duration, *, readback=None):
+def trial(write, method, duration, *, read, record=False):
     before = check_board()
     parent = os.getenv("PIMAT_LATENCY_PARENT") or None
     with TemporaryDirectory(dir=parent) as folder, virtual_mat(solves=Path(folder) / "solves") as mat:
         storage = filesystem(folder)
-        trace = Trace(write, method, readback)
+        trace = Trace(write, method, read=read, record=record)
         done = Event()
         with ThreadPoolExecutor(max_workers=1) as pool:
             clocks = pool.submit(trace.sample_clocks, done)
@@ -258,8 +263,9 @@ def trial(write, method, duration, *, readback=None):
         "core_hz_at_ms": trace.clocks,
         "writes": trace.rows,
     }
-    if readback is not None:
+    if record:
         result["frames_zlib_xor_b64"] = encode_frames(trace.rows, trace.frames)
+        trace.frames.clear()
     return result
 
 
@@ -273,12 +279,12 @@ def benchmark(*, record=False):
     with panel_buffer() as (write, read):
         if record:
             for method in ("full", "center"):
-                trials.append(trial(write, method, 5000, readback=read))
+                trials.append(trial(write, method, 5000, read=read, record=True))
         else:
             # Reverse the order to expose clock drift and warm-up effects.
             methods = ("full", "bands", "center")
             for method in (*methods, *reversed(methods)):
-                trials.append(trial(write, method, 4000))
+                trials.append(trial(write, method, 4000, read=read))
     keys = ("method", "fps", "run_bytes", "run_flush_ms", "stop_ms", "stop_complete_ms")
     return {
         "ok": True,

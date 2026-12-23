@@ -56,7 +56,9 @@ To try the change interactively with the pad wires disconnected, run `py manage.
 
 To watch later, run `py manage.py panel record`. This also temporarily uses the physical panel. It records two separate five-second solves with full redraws and center-first updates. Open the reported `previews/panel-record-*.html` in a recent browser. **Whole solve** plays at real speed. **Slow stop** aligns the second press and replays the transition at one eighth speed. The page works offline, even after the Pi is off. The companion JSON contains the readings, timings, candidate identity, expected and observed hashes, and the extent of any differences.
 
-The replay includes external changes such as a blinking console cursor. Its extra reads affect timing. Use `panel benchmark` for comparisons. The existing `record` command captures input events for deterministic replay and **Record clip** saves the browser canvas. Only `panel record` reads back each LCD transfer.
+The worker checks for changes from the framebuffer console, even on a still screen. It can restore the affected rows once per pass. Another writer can change pixels again between checks. No console settings are changed. The timing report counts each correction as a transfer and excludes it from the number of running readouts.
+
+The replay includes transient changes such as a blinking cursor. Its extra reads affect timing. Use `panel benchmark` for comparisons. The existing `record` command captures input events for deterministic replay and **Record clip** saves the browser canvas. Only `panel record` saves each LCD readback.
 
 ### Opt in on a wired Pi 4
 

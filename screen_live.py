@@ -102,7 +102,7 @@ class Quiet(WSGIRequestHandler):
             super().log_request(code, size)
 
 
-def fresh(stack, write=None):
+def fresh(stack, write=None, read=None):
     mat = stack.enter_context(virtual_mat())
     recorder = Recorder()
     recorder.attach(mat.app.session)
@@ -110,7 +110,7 @@ def fresh(stack, write=None):
     if write is not None:
         from framebuffer import Renderer, mirror_app
 
-        worker = stack.enter_context(mirror_app(mat.app, Renderer(write)))
+        worker = stack.enter_context(mirror_app(mat.app, Renderer(write, read=read)))
     return mat, recorder, worker
 
 
@@ -132,14 +132,14 @@ def serve(version, *, panel=False):
             done.set()
 
     with ExitStack() as devices, ExitStack() as stack:
-        write = None
+        write = read = None
         if panel:
             if os.getenv("PIMAT_TEST_DISPLAY") != "1":
                 raise RuntimeError("Use the disposable panel preview")
-            from framebuffer import panel_output
+            from framebuffer import panel_buffer
 
-            write = devices.enter_context(panel_output())
-        mat, recorder, worker = fresh(stack, write)
+            write, read = devices.enter_context(panel_buffer())
+        mat, recorder, worker = fresh(stack, write, read)
         app = create_app(submit, version)
         with make_server("127.0.0.1", PORT, app, threaded=True, request_handler=Quiet) as server:
             Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
@@ -176,7 +176,7 @@ def serve(version, *, panel=False):
                                 done.set()
                         elif action == "reset":
                             stack.close()
-                            mat, recorder, worker = fresh(stack, write)
+                            mat, recorder, worker = fresh(stack, write, read)
                         elif action == "end":
                             done.set()
                         reply.set_result({"ended": done.is_set()})

@@ -15,6 +15,52 @@ def frame():
 
 
 class DisplayCopyTests(unittest.TestCase):
+    def test_copy_repairs_only_overwritten_rows_even_while_tk_is_idle(self):
+        from framebuffer import LENGTH, STRIDE
+
+        memory = bytearray(LENGTH)
+        rows = []
+
+        def write(offset, data):
+            rows.append((offset // STRIDE, len(data) // STRIDE))
+            memory[offset : offset + len(data)] = data
+
+        renderer = Renderer(write, read=lambda: bytes(memory))
+        image = frame()
+        renderer.present(image)
+        self.assertFalse(renderer.present(image))
+        for top in (0, 64, 312):
+            for y in range(top, top + 8):
+                memory[y * STRIDE : y * STRIDE + 16] = bytes(16)
+            self.assertTrue(renderer.present(image))
+            self.assertTrue(renderer.corrected)
+            self.assertEqual(rows[-1], (top, 8))
+            self.assertEqual(memory, rgb565(image))
+            self.assertFalse(renderer.present(image))
+            self.assertFalse(renderer.corrected)
+        self.assertEqual(len(rows), 4)
+        memory[0] ^= 1
+        image.putpixel((120, 135), (0, 0, 0))
+        self.assertTrue(renderer.present(image))
+        self.assertEqual(rows[-2:], [(135, 1), (0, 1)])
+        self.assertEqual(memory, rgb565(image))
+
+    def test_one_repair_per_poll_and_full_redraw_after_a_bad_read(self):
+        from framebuffer import LENGTH
+
+        write = Mock()
+        image = frame()
+        read = Mock(side_effect=[bytes(LENGTH), b"", rgb565(image)])
+        renderer = Renderer(write, read=read)
+        self.assertTrue(renderer.present(image))
+        self.assertEqual(write.call_count, 2, "Never spin against another display writer")
+        self.assertEqual(read.call_count, 1)
+        with self.assertRaisesRegex(ValueError, "reading"):
+            renderer.present(image)
+        self.assertTrue(renderer.present(image))
+        write.assert_called_with(0, rgb565(image))
+        self.assertEqual(write.call_count, 3)
+
     def test_565_channels_are_little_endian_and_truncate_low_bits(self):
         pixels = [(i, (255 - i), (i * 17) & 255) for i in range(256)]
         pixels += [(255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 0, 0), (255, 255, 255)]
@@ -202,7 +248,7 @@ class AttachmentTests(unittest.TestCase):
         for image in (Image.new("RGB", (481, 320)), Image.new("L", (480, 320))):
             with (
                 self.subTest(size=image.size, mode=image.mode),
-                patch("framebuffer.panel_output", return_value=nullcontext(write)),
+                patch("framebuffer.panel_buffer", return_value=nullcontext((write, Mock()))),
                 patch("framebuffer.capture", return_value=image),
                 self.assertRaisesRegex(ValueError, "480x320"),
             ):
@@ -257,6 +303,36 @@ class AttachmentTests(unittest.TestCase):
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_repair_crossing_digits_is_not_a_new_solve_reading(self):
+        from unittest.mock import patch
+
+        import panel_lab
+        from framebuffer import LENGTH, STRIDE
+
+        memory = bytearray(LENGTH)
+
+        def write(offset, data):
+            memory[offset : offset + len(data)] = data
+
+        image = frame()
+        image.paste("red", panel_lab.DIGITS)
+        with (
+            patch.object(panel_lab, "counter", side_effect=range(10)),
+            patch.object(panel_lab, "capture", return_value=image),
+        ):
+            trace = panel_lab.Trace(write, "center", read=lambda: bytes(memory), record=True)
+            trace.present(trace.grab())
+            memory[130 * STRIDE] ^= 1
+            trace.present(trace.grab())
+            trace.present(trace.grab())
+        self.assertEqual(len(trace.rows), 2)
+        self.assertEqual(trace.rows[0]["digit"], "red")
+        self.assertTrue(trace.rows[1]["repair"])
+        self.assertIsNone(trace.rows[1]["digit"])
+        self.assertIsNone(trace.rows[1]["pixels"])
+        self.assertEqual(len(trace.frames), 2)
+        self.assertEqual(trace.frames[1][0], rgb565(image))
+
     def test_recording_reads_the_actual_buffer_and_preserves_each_snapshot(self):
         import base64
         import hashlib
@@ -292,9 +368,12 @@ class MeasurementTests(unittest.TestCase):
 
         read, write = Mock(), Mock()
 
-        def run(writer, method, duration, *, readback=None):
+        reader = read
+
+        def run(writer, method, duration, *, read, record=False):
             self.assertIs(writer, write)
-            self.assertIs(readback, read if recording else None)
+            self.assertIs(read, reader)
+            self.assertIs(record, recording)
             return dict(
                 method=method, fps=20, run_bytes=1, run_flush_ms=2, stop_ms=3, stop_complete_ms=4
             )

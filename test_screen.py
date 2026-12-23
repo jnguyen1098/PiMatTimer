@@ -277,7 +277,7 @@ class PhysicalLayoutTests(unittest.TestCase):
             writes.append((offset, len(data)))
             ready.set()
 
-        with patch("framebuffer.panel_output", side_effect=AssertionError("real panel")):
+        with patch("framebuffer.panel_buffer", side_effect=AssertionError("real panel")):
             with ExitStack() as stack:
                 mat, _, mirror = fresh(stack)
                 self.assertIsNone(mirror)
@@ -285,9 +285,14 @@ class PhysicalLayoutTests(unittest.TestCase):
             for _ in range(2):
                 ready.clear()
                 with ExitStack() as stack:
-                    mat, recorder, mirror = fresh(stack, write)
+                    mat, recorder, mirror = fresh(stack, write, lambda: bytes(memory))
                     self.assertTrue(ready.wait(3))
                     self.assertEqual(writes[-1], (0, 307200))
+                    self.assertEqual(memory, rgb565(mat.capture()[0]))
+                    ready.clear()
+                    memory[64 * 960] ^= 0x80
+                    self.assertTrue(ready.wait(3))
+                    self.assertEqual(writes[-1], (64 * 960, 960))
                     self.assertEqual(memory, rgb565(mat.capture()[0]))
                     ready.clear()
                     mat.touch_button("Settings")

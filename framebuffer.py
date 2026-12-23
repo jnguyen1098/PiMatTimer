@@ -73,26 +73,53 @@ def spans(previous, current, center_first):
 class Renderer:
     """Compare against the last completed copy. No timer coordinates are hard-coded."""
 
-    def __init__(self, write, *, partial=True, center_first=True):
+    def __init__(self, write, *, read=None, partial=True, center_first=True):
         self.write = write
+        self.read = read
         self.partial = partial
         self.center_first = center_first
         self.previous: bytes | None = None
+        self.expected = bytearray(LENGTH) if read is not None else None
+        self.corrected = False
 
     def present(self, image):
         check_image(image)
         current = image.tobytes()
-        if current == self.previous:
-            return False
-        regions = [(0, SIZE[1])]
-        if self.previous is not None and self.partial:
-            regions = spans(self.previous, current, self.center_first)
-        # If a write or flush fails, the next attempt must repair the whole frame.
+        regions = []
+        if current != self.previous:
+            if self.previous is not None and self.partial:
+                regions = spans(self.previous, current, self.center_first)
+            else:
+                regions = [(0, SIZE[1])]
+        # A failed write, flush or read forces a complete redraw on the next attempt.
         self.previous = None
         for first, stop in regions:
             band = image if stop - first == SIZE[1] else image.crop((0, first, SIZE[0], stop))
-            self.write(first * STRIDE, rgb565(band))
+            offset, data = first * STRIDE, rgb565(band)
+            self.write(offset, data)
+            if self.expected is not None:
+                self.expected[offset : offset + len(data)] = data
+        self.corrected = self._repair()
         self.previous = current
+        return bool(regions) or self.corrected
+
+    def _repair(self):
+        """The framebuffer console can still draw a cursor while Tk is idle."""
+        if self.expected is None:
+            return False
+        actual = self.read()
+        if len(actual) != LENGTH:
+            raise ValueError("Incomplete framebuffer reading")
+        if actual == self.expected:
+            return False
+        changed = [
+            start
+            for start in range(0, LENGTH, STRIDE)
+            if actual[start : start + STRIDE] != self.expected[start : start + STRIDE]
+        ]
+        # One attempt per poll, even if another writer immediately changes it again.
+        first, end = changed[0], changed[-1] + STRIDE
+        self.write(first, bytes(self.expected[first:end]))
         return True
 
 
@@ -211,12 +238,6 @@ def panel_buffer():
                 yield write, lambda: bytes(memory)
 
 
-@contextmanager
-def panel_output():
-    with panel_buffer() as (write, _):
-        yield write
-
-
 def capture():
     """Capture a dedicated X display from the worker without calling any Tcl/Tk methods."""
     from PIL import ImageGrab
@@ -262,12 +283,12 @@ def mirror_app(app, renderer, *, grab=capture):
 
 def run_panel(factory):
     """Opt in before opening the timer's GPIO, session or network export."""
-    with panel_output() as write:
+    with panel_buffer() as (write, read):
         check_image(capture())
         app = factory(keyboard=False)
         try:
             app.root.update_idletasks()
-            with mirror_app(app, Renderer(write)):
+            with mirror_app(app, Renderer(write, read=read)):
                 app.root.mainloop()
         except BaseException:
             app.exit()

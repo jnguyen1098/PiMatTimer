@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in Pi 4 SPI output for a dedicated 480×320 X11 display. Send the changed rows, prioritize the digits and keep the original timer interface.
+- Try a disposable solve on the attached display, record two runs for offline review or measure transfer delays with the [panel tools](docs/development.md#time-a-live-pi-4-lcd).
+- Reuse unchanged scramble files for faster Wi-Fi tests. Verify the full source archive before launching it.
+
 - Build and rehearse a separate 32-bit installer for an original Pi 3B+ with Raspbian 10. Keep the existing launcher, settings and solves, then open either timer with its own history.
 
 ## v1.0.0
