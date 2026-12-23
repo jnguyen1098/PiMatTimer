@@ -6,16 +6,20 @@ import os
 import subprocess
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic_ns, process_time_ns, sleep
+from unittest.mock import patch
 
 from diagnostics import panel, snapshot
 from framebuffer import LENGTH, SIZE, STRIDE, Renderer, capture, mirror_app, panel_buffer, select_panel
 from lab import filesystem
 from miniscreen import virtual_mat
+from practice import History
+from results import format_time
 
 # Only for measuring the 0.00 to 9.99 digit region. The renderer knows no coordinates.
 DIGITS = (124, 120, 356, 182)
@@ -187,6 +191,48 @@ class Trace:
             self.pending[-1]["readback_ms"] = read_at
 
 
+@contextmanager
+def received_pads(events, zero):
+    """Observe the timestamps consumed by Tk without replacing the clock or GPIO callbacks."""
+    captured = []
+    drain = events.drain
+
+    def observe():
+        for pad, down, ns in drain():
+            captured.append((pad, down, ns - zero))
+            yield pad, down, ns
+
+    with patch.object(events, "drain", observe):
+        yield captured
+
+
+def verify_solve(app, received):
+    """Compare the received pad interval, the result label and a fresh read of the file."""
+    expected = [(pad, down) for down in (True, False, True, False) for pad in (0, 1)]
+    if [(pad, down) for pad, down, _ in received] != expected:
+        raise ValueError("Unexpected pad sequence during disposable solve")
+    times = [ns for _, _, ns in received]
+    if any(a >= b for a, b in zip(times, times[1:])):
+        raise ValueError("Pad timestamps out of order")
+    # Second release to second press. Round half up without floating-point conversion.
+    interval = times[5] - times[3]
+    whole, remainder = divmod(interval, 10_000_000)
+    value = whole + int(remainder >= 5_000_000)
+    history = app.session.history
+    saved = History(history.path)
+    if (
+        saved.excluded
+        or len(saved.entries) != 1
+        or saved.entries != history.entries
+        or saved.entries[0].value != value
+        or app.session.timer.result != value
+        or app.last_result != format_time(value)
+        or app.display["text"] != app.last_result
+    ):
+        raise ValueError("Received pad time, timer result and saved solve must agree")
+    return interval
+
+
 def exercise(mat, worker, trace, duration):
     """Run the real event loop, mock only the pins, never wait on SPI in a Tk callback."""
     edges: dict[str, float] = {}
@@ -225,10 +271,7 @@ def exercise(mat, worker, trace, duration):
         mat.pad(1, down)
         wait_for(phase, color, edges[phase])
     mat.wait_for_saves()
-    entries = mat.app.session.history.entries
-    if len(entries) != 1 or entries[0].value != mat.app.session.timer.result:
-        raise RuntimeError("Missing or inconsistent disposable solve")
-    return edges, software, entries[0].value
+    return edges, software, mat.app.session.timer.result
 
 
 def trial(write, method, duration, *, read, record=False):
@@ -242,13 +285,17 @@ def trial(write, method, duration, *, read, record=False):
             clocks = pool.submit(trace.sample_clocks, done)
             try:
                 start = process_time_ns()
-                with mirror_app(mat.app, trace, grab=trace.grab) as worker:
+                with (
+                    received_pads(mat.app.events, trace.zero) as received,
+                    mirror_app(mat.app, trace, grab=trace.grab) as worker,
+                ):
                     edges, software, solve = exercise(mat, worker, trace, duration)
                 cpu = round((process_time_ns() - start) / 1e6, 2)
                 elapsed = trace.now()
             finally:
                 done.set()
             clocks.result()
+        interval = verify_solve(mat.app, received)
     result = {
         "method": method,
         **summarize(trace.rows, edges),
@@ -256,6 +303,8 @@ def trial(write, method, duration, *, read, record=False):
         "after": check_board(),
         "filesystem": storage,
         "edges_ms": edges,
+        "received_pads_ns": received,
+        "solve_interval_ns": interval,
         "tk_state_ms": software,
         "result_centiseconds": solve,
         "elapsed_ms": elapsed,

@@ -303,6 +303,65 @@ class AttachmentTests(unittest.TestCase):
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_collect_only_received_pad_timestamps_without_changing_the_queue(self):
+        from panel_lab import received_pads
+        from timing import PadEvents
+
+        events = PadEvents([], clock=iter([1_012, 1_150, 3_000]).__next__)
+        events.capture(0, True)
+        with self.assertRaisesRegex(ValueError, "abort"):
+            with received_pads(events, 1_000) as reads:
+                events.capture(1, True)
+                self.assertEqual(list(events.drain()), [(0, True, 1_012), (1, True, 1_150)])
+                self.assertEqual(list(events.drain()), [])
+                raise ValueError("abort")
+        events.capture(0, False)
+        self.assertEqual(list(events.drain()), [(0, False, 3_000)])
+        self.assertEqual(reads, [(0, True, 12), (1, True, 150)])
+
+    def test_pin_time_to_received_edges_and_reopen_the_disposable_solve(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+
+        from panel_lab import verify_solve
+        from practice import History
+
+        def edges(elapsed):
+            # Second release starts. The following second press stops.
+            samples = [10, 20, 30, 40, 50, elapsed + 40, elapsed + 50, elapsed + 60]
+            return [(i % 2, (i // 2) % 2 == 0, ns) for i, ns in enumerate(samples)]
+
+        with TemporaryDirectory() as tmp:
+            history = History(Path(tmp) / "solves.txt")
+            history.append(362, "U R")
+            timer = SimpleNamespace(result=362)
+            app = SimpleNamespace(
+                last_result="3.62",
+                display={"text": "3.62"},
+                session=SimpleNamespace(history=history, timer=timer),
+            )
+            received = edges(3_615_000_000)
+            self.assertEqual(verify_solve(app, received), 3_615_000_000)
+            for bad in (received[:-1], received[::-1], edges(3_614_999_999)):
+                with self.assertRaises(ValueError):
+                    verify_solve(app, bad)
+            app.display["text"] = "3.61"
+            with self.assertRaises(ValueError):
+                verify_solve(app, received)
+            app.display["text"] = "3.62"
+            app.last_result = "3.61"
+            with self.assertRaises(ValueError):
+                verify_solve(app, received)
+            app.last_result = "3.62"
+            timer.result = 361
+            with self.assertRaises(ValueError):
+                verify_solve(app, received)
+            timer.result = 362
+            history.path.write_bytes(b"3.61 - U R\n")
+            with self.assertRaises(ValueError):
+                verify_solve(app, received)
+
     def test_repair_crossing_digits_is_not_a_new_solve_reading(self):
         from unittest.mock import patch
 
