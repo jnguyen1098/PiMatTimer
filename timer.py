@@ -246,7 +246,9 @@ class Stopwatch:
 
     def _painted(self):
         if self.panel is not None:
-            self.root.after_idle(self.panel.notify)
+            # Tk can still have buffered X requests in its idle drawing pass.
+            # Wake on the next timer turn, once X has had a chance to paint.
+            self.root.after_idle(self.root.after, 1, self.panel.notify)
 
     def check_input(self):
         try:

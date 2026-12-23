@@ -76,6 +76,27 @@ class Controls(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("PIMAT_TEST_DISPLAY") == "1", "use isolated Xvfb")
 class LabTests(unittest.TestCase):
+    def test_lcd_wakes_after_the_idle_paint_pass(self):
+        from unittest.mock import Mock
+
+        from framebuffer import capture
+        from miniscreen import virtual_mat
+        from panel_lab import digit
+
+        with virtual_mat() as mat:
+            seen = []
+            listener = Mock()
+            listener.notify.side_effect = lambda: seen.append(digit(capture()))
+            with patch.object(mat.app, "panel", listener):
+                # The controls can disappear before Tk has painted the green digits.
+                mat.app.hide_timer()
+                mat.app.display.config(foreground="green")
+                mat.app._painted()
+                mat.root.update_idletasks()
+                self.assertEqual(seen, [], "The worker woke inside the idle drawing pass")
+                mat.pump()
+                self.assertEqual(seen, ["green"])
+
     def test_slow_display_does_not_hold_pad_edges_or_the_stopwatch(self):
         from threading import Event
 
