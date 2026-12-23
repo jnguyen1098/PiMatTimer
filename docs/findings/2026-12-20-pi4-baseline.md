@@ -1,5 +1,7 @@
 # Pi 4 software baseline on 20 December 2026
 
+**Attached Pi 4 display, 23 December.** On the same Pi 4 and 24 MHz SPI connection, sending only changed rows and prioritizing the digits raised the median from 7.60 to 32.95 distinct running readings/s. The driver finished sending the first red digits in 55.2 ms instead of 204.9 ms. See the [final paired check](#final-paired-check), [one-boot clock comparison](#one-boot-at-a-steady-peripheral-clock) and [reversible demo](../development.md#time-a-live-pi-4-lcd). Normal startup continues to use the original display path.
+
 The clearest change was the time to prepare the next 3×3 diagram. The original process wrote the entire GIF after each individual move. The fork draws once in memory. That can explain a late diagram. This test cannot explain slow LCD scans or touch response.
 
 ## Original interface with the current backend
@@ -151,7 +153,7 @@ An ordinary single-row write still sent a full frame in three checks. In the [ke
 
 **Readback.** Full writes matched all 307,200 bytes immediately. Across nine later samples, 64 pixels changed in a blinking 8×8 block at x 0–7 and y 64–71, consistent with the active framebuffer console. Verify all pixels immediately and report later changes separately. No pixels are exempt from the reference comparison.
 
-For the next comparison, keep the original Tk output and measure a copier that writes only changed rows. Preserve full updates for screen transitions. The numbers above exclude capture, conversion, input and LCD response. The current product has no new display path.
+This first probe excluded capture, conversion, input and LCD response. The [live test](#live-timer-on-the-spare-pi-4b-23-december-2026) below added a copier that detects changed rows from the original Tk output.
 
 ### Recorded Pi 4 comparison and core clock
 
@@ -172,3 +174,168 @@ The counts exclude the initial 0.00 and any write that finished after the six-se
 | 200 MHz | 19 | 276.034 ms | 49.494 ms |
 
 Both paths took about 2.5 times as long in the lower clock group. The [SPI controller driver](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/drivers/spi/spi-bcm2835.c) derives a divider from a cached clock rate. Raspberry Pi documents how [core frequency scaling affects peripherals](https://www.raspberrypi.com/documentation/computers/config_txt.html#overclocking-options). The association is consistent with clock scaling. This follow-up sampled after each transfer and did not measure SCLK or log the clock during the original video. Power flags stayed clear. Compare methods within each clock group before attributing a slowdown to the Pi model or changing clock settings.
+
+## Live timer on the spare Pi 4B, 23 December 2026
+
+The same Pi 4 delivered over three times as many distinct running readouts by changing how Tk reaches the SPI panel. That points to data transfer as a bottleneck on this assembly. It cannot assign the difference between the two original builds to the Pi model. Those builds used different panels and their old driver settings are unknown.
+
+### Method
+
+The [explicit LCD benchmark](../development.md#time-a-live-pi-4-lcd) used a 480×320 X server, the real Tk timer, a monotonic clock, mock GPIO callbacks and one fresh disposable history per trial on ext4. It sent pixels to the attached `fb_ili9486` via SPI0 CE0 with the same 24 MHz limit. The worker captures the newest available frame after finishing the previous one. There is no queue of old readouts. All three methods use the same RGB565 conversion, mapping, blocking flush and instrumentation. Identical source frames cost no SPI writes.
+
+Each block ran full, one band, center first, center first, one band, full. Four blocks gave eight nominal four-second solves per method. The order was fixed. Each run started from an empty history. The measurement archive was `cec4e425e8b0db33e535ce5f231d3c4e4281563193b4f0c8989b935048711ac9`. The subsequent callback cleanup and live preview command have a different source digest. The early four-solve pilot and an aborted test during development are excluded. The aborted run exposed a window retained for garbage collection on a worker thread. The teardown regression test now checks for immediate release on the Tk thread.
+
+The measure of stop feedback starts just before the second mock pad event. The first red flush contains the result. Completion covers all changed regions of the same captured frame. Neither endpoint measures light from the LCD. The benchmark holds each pad state until delivery. A very brief state can be superseded before the worker captures it. Solve timing comes from the input timestamps regardless of screen speed.
+
+### Normal clock scaling
+
+| Method | Distinct running updates, total | Updates/s, min–max | Median bytes per running flush | 95th percentile update gap | Median first red | Median complete stop |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 234 | 6.25–8.00 | 307,222 | 230.6 ms | 289.9 ms | 289.9 ms |
+| One band | 775 | 17.22–31.01 | 54,742 | 80.9 ms | 193.8 ms | 193.8 ms |
+| Center first | 773 | 16.99–31.00 | 54,742 | 80.8 ms | 77.3 ms | 182.3 ms |
+
+Only changed running digits captured and flushed between the start and stop edges count. Gaps are pooled within runs. Stop times are medians over solves. In the center-first condition the slowest first red was 139.4 ms and the slowest complete stop was 298.5 ms. The median time to observe the stopped software state was 16.4 ms. All 24 saved results were within half a hundredth of the independently measured event intervals.
+
+Both partial methods send the same rows while the numbers are moving. They differ at the transition. For this layout, the scramble, timer and controls change in separate strips. The center strip covers 53 rows. Sending it first avoids waiting for a single 302-row span. All changed strips finish before the next frame. Fewer updates can still mean lower CPU usage. In this instrumented run, process CPU time divided by elapsed time was a median 29% of one core with full redraws and 45% with center first. That includes the test loop, omits other processes and cannot predict battery life.
+
+Clock samples ranged from 233 to 500 MHz. The runs grouped near 17 and 31 updates/s on the faster path. A mid-range average hides that variation. The kernel can send extra rows when the console cursor changes outside the digit area. In 135 of the 773 center-first running flushes the measured delta was 111,382 bytes. That matches the larger transfer seen in the earlier control. All measurements retain these outliers. The 23 unmasked Tk comparisons run on an isolated display that has no framebuffer console. The Pi had clear power flags before and after every trial and reported no SPI errors or timeouts. Sampled board temperatures ranged from 60.4 to 63.8 °C.
+
+### Comparing runs at similar sampled clocks
+
+The forward and reverse positions in each block did not get an equal mix of clock rates. Four runs of **each** method had every core sample between 490 and 510 MHz. Comparing those four per method gives the following medians.
+
+| Method | Running updates/s | First red | Complete stop | 95th percentile gap between updates |
+| --- | ---: | ---: | ---: | ---: |
+| Full | 8.00 | 238.4 ms | 238.4 ms | 124.9 ms |
+| One band | 30.87 | 145.9 ms | 145.9 ms | 49.5 ms |
+| Center first | 30.99 | 51.9 ms | 125.7 ms | 49.4 ms |
+
+In the other four center-first runs every sample between the start and release of the stopped result was below 350 MHz. Median cadence was 17.36 updates/s and the median first red took 113.6 ms. The four remaining full runs mixed frequencies so they do not supply a matching low-clock control. Grouping by observed clocks helps interpret the data. The samples are roughly a quarter second apart and cannot establish the clock during every transfer.
+
+### One boot at a steady peripheral clock
+
+A [one-time boot](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#fail-safe-os-updates-tryboot) with [`core_freq_fixed=1`](https://www.raspberrypi.com/documentation/computers/config_txt.html#overclocking-options) held the VideoCore clock at its normal 500 MHz on this board. The temporary config was removed before benchmarking. The normal boot file retained its original hash and `force_turbo` stayed off. Every one of the 452 clock samples rounded to 500 MHz. The same panel, 24 MHz SPI limit, measurement archive and four-block procedure were used on both boots.
+
+| Method | Distinct running updates, total | Updates/s, min–max | Median updates/s | 95th percentile update gap | Median first red | Median complete stop |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 248 | 7.24–8.00 | 7.87 | 134.6 ms | 237.0 ms | 237.0 ms |
+| One band | 934 | 27.23–30.98 | 29.46 | 52.4 ms | 154.1 ms | 154.1 ms |
+| Center first | 929 | 27.18–30.98 | 28.99 | 52.4 ms | 58.8 ms | 124.1 ms |
+
+At the same clock, the median full flush sent 307,222 bytes in 111.1 ms. The median center-first running flush sent 54,742 bytes in 20.1 ms. Across the eight center-first solves, the worst gap between distinct completed running times was 55.2 ms and the slowest first red was 67.8 ms. Every saved time in both sets of 24 solves agreed with the event interval to within half a hundredth. The configured SPI limit is an upper bound. No external instrument measured the clock wire.
+
+The steady clock mostly lifted the **floor** for the faster methods. Some normal-boot runs already matched or exceeded this cadence. Conditions differed across boots and the test covered one board. Keep scaling enabled by default. On this boot process CPU time was a median 29% of one core for full and 49% for center first. Sampled temperatures ranged from 62.3 to 65.2 °C. The firmware reported no power warnings and the SPI device recorded no errors or timeouts. This Pi exposes no usable whole-board current measurement in the available sensors. Temperature, CPU time and clear warning flags cannot establish energy per solve or battery runtime. A matched power measurement is still needed before recommending a fixed clock in a portable build.
+
+The stop measurement did not cover every transition. Four of the eight center-first runs began an update with black digits after the second pad press, then showed green 252–281 ms after that press. The next experiment isolates how Tk wakes the display worker.
+
+### Green feedback and CPU time
+
+A new regression test reproduced the stale black capture in the first idle drawing pass. A second set of 40 short solves on the steady-clock boot varied only the notification schedule. In ten trials per schedule, immediate notification during the idle pass woke on black three times. Each of the other schedules yielded to the event loop first. None of those 30 trials woke on black. The selected schedule lets idle drawing run and asks Tk to notify the display worker on a subsequent timer turn, with a 1 ms minimum delay. Only the optional mirror uses this notification. It adds no sleep to pad handling. This gives the X server time to apply the paint without guaranteeing that every possible capture is atomic.
+
+The new scan-line comparison retains the previous RGB bytes and checks whole rows for differences. Both implementations emitted the same offsets and pixel checksums for the walkthrough, a series of running times and an idle control. A follow-up on the attached LCD compared the two center-first implementations in opposite orders, eight four-second trials each. Both used the deferred wake.
+
+| Comparison | Completed running updates | Median updates/s | Median process CPU per update | Worst first green |
+| --- | ---: | ---: | ---: | ---: |
+| Pillow difference image | 934 | 29.12 | 19.43 ms | 58.5 ms |
+| RGB rows | 967 | 30.36 | 17.59 ms | 57.3 ms |
+
+The CPU column divides process time over the whole exercise, including transitions, by the distinct running updates in that trial. It includes instrumentation. The lower CPU time per update is useful on this Pi even though the absolute time on the SPI bus still dominates. No trial in this group needed a second capture to show green.
+
+### Retest with deferred wake and RGB row comparison
+
+The same four-block experiment with `5513fc5` (test bundle `590401ca9370287dbe0de5321e2026aa2ed225155e1e42b4e3a551f1a6b94be8`) gave eight four-second solves per method. All 440 samples rounded to 500 MHz. These results supersede the earlier numbers for this implementation at a steady clock. The earlier archive still supplies the matched comparison of clock settings.
+
+| Method | Completed running updates | Median updates/s | Median first green | Median first red | Median complete stop | 95th percentile update gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 250 | 7.87 | 127.2 ms | 182.8 ms | 182.8 ms | 131.5 ms |
+| One band | 966 | 30.36 | 124.5 ms | 146.1 ms | 146.1 ms | 51.6 ms |
+| Center first | 960 | 30.11 | 32.2 ms | 61.6 ms | 126.7 ms | 51.6 ms |
+
+Center-first time to green never exceeded 54.9 ms. Time to red ranged from 40.8 to 95.7 ms. The median center-first running transfer carried 54,742 bytes in 20.2 ms, compared with 307,222 bytes in 111.2 ms for a full redraw. One of 952 center-first intervals exceeded 100 ms. It took 134.0 ms, with an SPI counter delta of 333,270 bytes and 122.7 ms in the flush. Other writers can contribute to the counters. The cause of that individual stall is undetermined. Changing the timing of drawing also changes where a four-second stop falls relative to a transfer. The median red delay is not a bound.
+
+Each saved result agreed with the measured interval to within half a hundredth. No power or SPI faults were reported. Sampled temperatures spanned 64.8–67.2 °C. The median ratio of process CPU time to elapsed time was 31% of one core for full redraws and 48% for center first.
+
+### Screen fidelity and browser control
+
+The live preview exercised both simulated pads, a stop, settings, reset and exit over the SSH tunnel. Comparing the browser image converted to RGB565 with display memory at each of five stable states found 64 differing pixels at x 0–7, y 64–71. Ending the preview restored the prior buffer byte for byte.
+
+A separate pass mirrored the full 23-step historical walkthrough on the LCD with the test clock and simulated inputs. All 23 software images matched the original Tk frames, including minute rollover, averages, menus, inspection and puzzle sizes. Four framebuffer readbacks matched all 153,600 intended pixels. In the other 19, all differences fell within the same 8×8 area. The active virtual console was `tty1` and framebuffer cursor blinking was enabled. This is consistent with a console cursor. Nothing was masked and no console settings changed. The walkthrough checks stable frames, while the live timed trials measure transfer latency. Neither verifies the LCD scanout, touch calibration or real pad wiring.
+
+### Why the worker still finishes one update at a time
+
+An experimental second worker prepared the next copy during an SPI transfer. Starting immediately made the median age of a running image at the end of its flush about 50 ms, compared with 28 ms on the serial path in that pilot. A follow-up timed preparation using the fastest of the last four small transfers. The experiment rotated four methods through the same eight solve lengths from 1.47 to 3.42 seconds on the steady-clock Pi 4.
+
+| Start preparing next frame | Median updates/s | Median of trial median frame ages | Median green | Median red | Median process CPU as % of one core |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| After the last flush | 30.8 | 26.0 ms | 32.3 ms | 68.5 ms | 44% |
+| 2 ms early | 33.8 | 30.7 ms | 36.0 ms | 61.6 ms | 50% |
+| 4 ms early | 36.2 | 28.9 ms | 38.4 ms | 59.7 ms | 49% |
+| 7 ms early | 38.1 | 30.8 ms | 38.3 ms | 60.6 ms | 51% |
+
+Age runs from the start of capture to the completed flush. The faster cadence did not consistently make feedback earlier. In a separate software model with a 50 ms delay per 53-row copy, seven milliseconds of overlap improved the median from 17.0 to 18.9 updates/s but changed median stop feedback from 96.0 to 100.8 ms. The model uses sleeps in place of SPI and supplies no physical low-clock evidence. Keep the single worker for fresher frames, lower complexity and less CPU demand on the measured board.
+
+### Retest with console correction
+
+When a console shares the panel, its cursor can change pixels independently of Tk. The mirror now keeps the exact RGB565 bytes it last sent. After sending the changes and on idle checks (roughly every 100 ms), it compares against the mapped framebuffer and restores the differing rows once per pass. It never hides a region from the comparison or changes the console. Another writer can still draw between checks.
+
+In a pilot with eight solves per condition, enabling correction added 157 writes, each spanning rows 64–71. The median cost of one correction was 3.3 ms. The median running rates were 30.3 updates/s without correction and 32.2 with it. This small sample cannot establish a speed benefit from extra work. Correction is for fidelity.
+
+At `7faa8b6` (bundle `b767c19177929728270e6be74a8bd5a933cb271978df77318d2078ad2dc21c38`), all **23 of 23** software frames matched the historical reference and all **23 of 23** settled panel memory reads matched their expected RGB565 pixels, without a mask. A separate test ran the wired entry point with mock GPIO, a disposable history and no network export. It saved one 1.98 s result and restored the prior screen on exit. One sample at green still caught the 8×8 cursor. A momentary match does not guarantee a permanently cursor-free display.
+
+The table below supersedes the earlier steady-clock figures for the updated display code. The four blocks used the same method order and duration as before. These are eight timed solves per method. The gaps pool intervals between distinct completed readings within each solve. Each complete stop includes any correction for that update.
+
+| Method | Running readings | Median updates/s | Median first green | Median first red | Median complete stop | 95th percentile gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 240 | 7.50 | 124.6 ms | 156.3 ms | 163.4 ms | 137.5 ms |
+| One band | 1,015 | 31.86 | 120.2 ms | 148.8 ms | 155.3 ms | 37.1 ms |
+| Center first | 1,017 | 31.84 | 29.8 ms | 51.6 ms | 121.7 ms | 36.8 ms |
+
+The one-band control matters. It matched the running cadence but still delayed the color changes. Sending the center first moved the green and red digits forward while letting the other strips finish afterward. The digits and every other pixel come from Tk. The clock and saved result still follow the pad events.
+
+The median full running transfer sent 307,222 bytes in 111.3 ms. Center first sent 54,742 bytes in 20.0 ms. The worst of its 1,009 within-solve gaps was 53.3 ms, and the slowest first red took 73.6 ms. The test counted none of the 175 center-first corrections as new readings. All 440 clock samples rounded to 500 MHz. All 24 saves matched their event intervals to within half a hundredth. The firmware and SPI checks stayed clear. Samples ranged from 64.8 to 67.2 °C. Median process CPU usage rose from 34% of one core for full redraws to 52% for center first.
+
+A separate 75.12 s solve widened only the measurement crop to include longer times. It gave 2,242 distinct readings (29.84/s), a 51.4 ms 95th percentile gap and a 54.4 ms maximum. The last reading before one minute and the next finished 31.7 ms apart. First red took 84.3 ms. This longer trial is excluded from the table.
+
+The offline recording saved 255 reads after individual flushes in two separate five-second solves. All 47 differences from the expected bytes fell within x 0–7, y 64–71. After each of the 49 repair writes the recorded image was exact. Reconstructing RGB565 from each of the two browser canvases matched all 255 readback hashes. Watching this replay shows what was in display memory, including transient cursor edits. Camera measurements would be needed for panel scanout, tearing and touch latency.
+
+The live browser retest used the same disposable timer for both the browser and the LCD. Simulated pads, the gear, reset and exit worked. Armed, stopped, menu and reset readings matched exactly. One idle read caught 64 cursor pixels. After exit a later read differed from the original console by eight pixels on the last cursor row.
+
+### Stops at different points during a redraw
+
+A four-second solve can end at a favorable point in a transfer. At `4ef6d70` we varied the target duration from 2,103 to 4,706 ms in 137 ms steps, shuffled the 20 targets with Python's `random.Random(2392)`, and alternated which method went first within each pair. The same live benchmark and fixed clock produced the following observations.
+
+| Method | Median readings/s | Median first green | Median first red | 95th percentile first red | Median complete stop |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full | 7.60 | 126.6 ms | 203.0 ms | 255.8 ms | 211.4 ms |
+| Center first | 32.64 | 34.7 ms | 57.3 ms | 76.8 ms | 126.5 ms |
+
+The green and red digits arrived earlier in all 20 pairs. The median paired improvement for red was 141.9 ms. With center first the rest of the stopped screen finished earlier in 17 of 20 pairs. In the three exceptions the largest penalty was 16.1 ms. One of 2,157 gaps between center-first running readouts exceeded 100 ms. During that 145.9 ms gap the application requested an eight-row correction. Its flush took 110.6 ms while the device counter advanced by 303,574 bytes. The counters cannot assign every byte to a specific writer. Power flags, SPI errors and timeouts stayed clear.
+
+### Distinguishing a requested pad action from the timer input
+
+One pair exposed a measurement limit. The harness requested the second release and press 3,614.993 ms apart. A 3.62 s save would require at least 3,615.000 ms between the timestamps consumed by the timer, a difference of just 7 microseconds. That run recorded the requests only. The exact received interval cannot be reconstructed.
+
+A follow-up observed the timestamps leaving the pad event queue. In 12 trials near that boundary, the received interval minus the requested interval ranged from −14.1 to +65.6 microseconds. Each saved solve reopened with the time expected from the received events. The [benchmark](../../panel_lab.py) now keeps both measurements, checks for missing or out-of-order inputs, and compares the result, Tk label and reloaded solve against the rounded interval after timing has finished.
+
+### Final paired check
+
+The same 20 pairs at `9629bad` used the new input check and the same renderer (source bundle `c0110bedd11ab386ec3be07ec396d04614b6c27b89440384946ad339d2e8c3aa`). The second mock release starts the solve. The next second press stops it. Each of the 40 intervals rounded to the same hundredth as the timer, the Tk label and the reopened file. The interval at the queue differed from the request interval by −18.6 to +106.0 microseconds. All 643 clock samples rounded to 500 MHz at the unchanged 24 MHz SPI limit.
+
+| Median per method, 20 solves | Full redraw | Changed rows, digits first |
+| --- | ---: | ---: |
+| Distinct running readings per second | 7.60 | 32.95 |
+| Bytes per running transfer | 307,222 | 54,742 |
+| Running flush | 111.2 ms | 20.0 ms |
+| First green | 126.6 ms | 32.2 ms |
+| First red | 204.9 ms | 55.2 ms |
+| Complete stopped frame | 212.7 ms | 123.1 ms |
+| Process CPU as a share of one core | 28.9% | 47.5% |
+
+Transfer medians pool the running updates. The other medians use the 20 trials per method. The center-first path finished the red digits earlier in all 20 pairs, with a median paired saving of 147.4 ms. Its 95th percentile for first red was 74.0 ms, compared with 269.6 ms for full redraws. The whole frame finished earlier in 19 pairs. The one exception took 6.4 ms longer. The 95th percentile gap between running readouts dropped from 137.5 to 36.8 ms. No center-first gap in this repeat exceeded 54.6 ms. The earlier outlier still matters. Sampled temperatures were 64.3–66.2 °C. All power and SPI checks were clear.
+
+Transfer cost explains much of the lag on this board. The median time to observe the stopped Tk state was similar at 13.3 ms with full redraws and 14.9 ms with changed rows. Every method uses the same app and saves. A camera and real wired pads are needed to establish end-to-end response. A power meter is needed to compare energy consumption before choosing a permanent clock policy.
+
+The final walkthrough again matched all 23 historical Tk frames. Each of the 23 settled display-memory reads matched the whole corresponding RGB565 image and its hash. The check included minute rollover, inspection, menu navigation, averages and every puzzle size. It did not mask the cursor. The timing checks use simulated pad edges. Real pads, touch and panel choice remain separate physical checks.
+
+**How to try it.** With this driver already active on the spare board and the pad leads disconnected, run `py manage.py panel live` from the development checkout. Use F and J in the [local preview](http://127.0.0.1:18766/). **End preview** stops the mirror and restores the prior framebuffer. Use `py manage.py panel record` for an offline side-by-side replay. The [developer guide](../development.md#time-a-live-pi-4-lcd) distinguishes these tests from real wired use. No display driver, boot option or launch mode is installed by these commands. Keep normal clock scaling for now.
