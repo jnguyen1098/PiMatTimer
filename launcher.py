@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 MODES = ("wired", "desktop", "headless")
 USAGE = """pimattimer [wired|desktop|headless] COMMAND
   start                 run the wired timer or keyboard practice
+  panel                 run the wired timer with an attached Pi 4 SPI display
   doctor                check this installation
   status                show releases and data location
   update                test and select the latest main
@@ -88,7 +89,9 @@ def dispatch(home, args):
     if not commands:
         print(USAGE)
         return 0
-    if commands == ["start"]:
+    if commands in (["start"], ["panel"]):
+        if commands == ["panel"] and mode != "wired":
+            raise ValueError("Panel output requires the wired profile.")
         if mode == "headless":
             raise ValueError("Headless is for tests. Choose wired or desktop to start a timer.")
         try:
@@ -97,7 +100,8 @@ def dispatch(home, args):
             script = release / "app/timer.py"
             if not python.is_file() or not script.is_file():
                 raise ValueError("Missing interpreter or timer. Run pimattimer doctor.")
-            return start(base, [python, "-B", script] + (["keyboard"] if mode == "desktop" else []))
+            args = ["keyboard"] if mode == "desktop" else (["panel"] if commands == ["panel"] else [])
+            return start(base, [python, "-B", script, *args])
         except (OSError, ValueError) as error:
             if base.is_dir():
                 log_error(base, str(error).encode())

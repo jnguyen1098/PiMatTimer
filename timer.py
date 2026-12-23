@@ -29,6 +29,8 @@ def open_session(keyboard, *, live=True):
 
 
 class Stopwatch:
+    panel = None
+
     def __init__(self, keyboard=False, session=None):
         self.keyboard = keyboard
         self.root = tk.Tk()
@@ -242,6 +244,10 @@ class Stopwatch:
             if retry:
                 self._retry = self.root.after(3000, self.connect_webserver, False)
 
+    def _painted(self):
+        if self.panel is not None:
+            self.root.after_idle(self.panel.notify)
+
     def check_input(self):
         try:
             for pad, pressed, timestamp in self.events.drain():
@@ -262,6 +268,7 @@ class Stopwatch:
             if timer.state == "running" and now >= self.next_paint:
                 value = format_time(timer.elapsed(now))
                 self.display.config(text=value)
+                self._painted()
                 # Wake on the next frame boundary instead of waiting a full extra input poll.
                 self.next_paint = now + FRAME_NS
             elif timer.state in ("inspection", "ready"):
@@ -269,6 +276,7 @@ class Stopwatch:
                 if seconds != self.inspection_value:
                     self.display.config(text=str(seconds))
                     self.inspection_value = seconds
+                    self._painted()
         finally:
             delay = 8
             if self.session.timer.state == "running":
@@ -307,6 +315,7 @@ class Stopwatch:
             self.view_timer()
         elif timer.state == "idle":
             self.display.config(foreground="black")
+        self._painted()
 
     def hide_timer(self):
         for widget in (self.ao5Label, self.ao12Label, self.scramble, self.infoButton,
@@ -500,11 +509,16 @@ class Stopwatch:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["keyboard"]):
-        raise SystemExit("Choose 'keyboard' for desktop practice, or no argument for GPIO.")
-    keyboard = bool(sys.argv[1:])
+    if sys.argv[1:] not in ([], ["keyboard"], ["panel"]):
+        raise SystemExit("Choose 'keyboard', 'panel', or no argument for GPIO.")
+    keyboard = sys.argv[1:] == ["keyboard"]
     try:
         with exclusive(data_home() / ("desktop" if keyboard else "wired")):
-            Stopwatch(keyboard=keyboard).root.mainloop()
+            if sys.argv[1:] == ["panel"]:
+                from framebuffer import run_panel
+
+                run_panel(Stopwatch)
+            else:
+                Stopwatch(keyboard=keyboard).root.mainloop()
     except (OSError, RuntimeError, ValueError, tk.TclError) as error:
         sys.exit(str(error))

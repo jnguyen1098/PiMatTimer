@@ -194,6 +194,31 @@ class PhysicalLayoutTests(unittest.TestCase):
                 gc.enable()
         self.assertEqual(retained, [])
 
+    def test_mirror_does_not_retain_tk_for_collection_by_a_background_thread(self):
+        import gc
+        import weakref
+
+        from framebuffer import Renderer, mirror_app
+        from miniscreen import virtual_mat
+
+        def session():
+            with virtual_mat() as mat, mirror_app(mat.app, Renderer(lambda offset, data: None)):
+                mat.pump(0.3)
+                return [
+                    weakref.ref(item)
+                    for item in (mat.root, mat.app, mat.app.logoImage, mat.app.selectedCube)
+                ]
+
+        enabled = gc.isenabled()
+        try:
+            gc.disable()
+            refs = session()
+            self.assertTrue(all(ref() is None for ref in refs), "The mirror retained Tk after shutdown")
+        finally:
+            gc.collect()
+            if enabled:
+                gc.enable()
+
     def test_simulated_device_actions_and_exit_are_contained(self):
         from unittest.mock import patch
 
@@ -234,6 +259,17 @@ class PhysicalLayoutTests(unittest.TestCase):
             }
             <= names
         )
+        from framebuffer import Renderer, mapped_output, rgb565
+
+        memory = bytearray(307200)
+        with mapped_output(memory, lambda: None) as writer:
+            renderer = Renderer(writer)
+            for frame in frames:
+                with Image.open(BytesIO(base64.b64decode(frame["png"]))) as captured:
+                    rgb = captured.convert("RGB")
+                    renderer.present(rgb)
+                    self.assertEqual(bytes(memory), rgb565(rgb), frame["name"])
+
         for frame in frames:
             with self.subTest(frame=frame["name"]):
                 with Image.open(BytesIO(base64.b64decode(frame["png"]))) as image:

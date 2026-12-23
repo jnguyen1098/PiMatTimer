@@ -20,6 +20,14 @@ The digits show the time captured at the pads. A single writer appends the solve
 
 Tk polls for completion on its usual input tick. While the writer owns the history, averages keep their last confirmed values. A tap on a menu waits its turn so a delete, puzzle change or shutdown cannot race the append. Exit drains queued saves. A failed sync produces a warning and no automatic retry because the file may already contain the new line. A settings error leaves a confirmed solve intact. A sudden loss of power can still interrupt an unfinished write.
 
+### Optional Pi 4 display output
+
+Tk stays the only renderer. In explicit panel mode, timer changes schedule a notification after Tk repaints. A single worker captures the newest X11 frame, converts the changed rows to little-endian RGB565 and flushes the mapped framebuffer. An event coalesces any number of pending redraws. The clock and GPIO callbacks never wait for a transfer. A slow refresh can skip intermediate readouts while the recorded solve remains tied to pad timestamps.
+
+`framebuffer.py` compares against the last completed frame. It sends the whole first frame. During a solve, edits usually occupy one narrow strip. At arm and stop, gaps between the scramble, digits and controls let the worker send the middle before the top and bottom. An incomplete write invalidates the prior comparison. The worker surfaces errors to the main thread. The ordinary timer never opens a framebuffer.
+
+`panel_lab.py` runs this same worker around the isolated mat, using the system monotonic clock and a temporary history. `verification.py` only dispatches that physical experiment explicitly. The regular tests use in-memory destinations and compare every reference image both before and after encoding.
+
 ## Keep storage separate
 
 | Mode | Location | Hardware and network access |

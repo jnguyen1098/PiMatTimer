@@ -76,6 +76,39 @@ class Controls(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("PIMAT_TEST_DISPLAY") == "1", "use isolated Xvfb")
 class LabTests(unittest.TestCase):
+    def test_slow_display_does_not_hold_pad_edges_or_the_stopwatch(self):
+        from threading import Event
+
+        from framebuffer import Renderer, mirror_app
+        from lab import edge_to_pixels
+        from miniscreen import virtual_mat
+
+        entered, release, expired = Event(), Event(), Event()
+
+        def blocked(offset, data):
+            entered.set()
+            if not release.wait(3):
+                expired.set()
+
+        now = 0
+        with virtual_mat(lambda: now) as mat, mirror_app(mat.app, Renderer(blocked)) as worker:
+            try:
+                self.assertTrue(entered.wait(2))
+                with patch.object(worker, "notify", wraps=worker.notify) as signal:
+                    edge_to_pixels(mat, "armed", (0, 128, 0), True, 1)
+                    now += 100_000_000
+                    edge_to_pixels(mat, "running", (0, 0, 0), False, 1)
+                    now += 1_234_000_000
+                    mat.pump()
+                    self.assertEqual(mat.app.display.cget("text"), "1.23")
+                    edge_to_pixels(mat, "stopped", (255, 0, 0), True, 1)
+                    self.assertEqual(mat.app.display.cget("text"), "1.23")
+                    mat.wait_for_saves()
+                    self.assertGreaterEqual(signal.call_count, 4)
+                self.assertFalse(expired.is_set(), "The Tk thread waited for the LCD")
+            finally:
+                release.set()
+
     def test_stop_and_release_repaint_before_each_sync_can_finish(self):
         """The writer cannot proceed until both frames have actually reached Xvfb."""
         from threading import Event

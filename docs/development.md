@@ -42,6 +42,22 @@ Read the result in this order.
 
 For a comparison use the [physical response protocol](../hardware/prints/#visible-response) and the [earlier Pi 3 observations](findings/2026-12-21-pi3-baseline.md). The [Linux SPI binding](https://www.kernel.org/doc/Documentation/devicetree/bindings/spi/spi-peripheral-props.yaml) and [Pi boot configuration](https://www.raspberrypi.com/documentation/computers/config_txt.html) describe the two sources of configuration data.
 
+### Time a live Pi 4 LCD
+
+Use a spare Pi 4B with the headless test environment and an **already configured** 480×320 RGB565 `fb_ili9486` on SPI0 CE0. Stop any other framebuffer copier. Check power with `py manage.py panel pi`. A matching board label or XPT2046 touch chip alone cannot identify the LCD driver.
+
+Run `py manage.py panel benchmark` from the development computer. This command temporarily takes over the LCD. It sends the working copy to an isolated X server, exercises real Tk and mock pad callbacks, saves disposable solves and restores the previous framebuffer on normal exit or a handled error. Keep the Pi powered. A hard crash or loss of power can interrupt restoration. The command never installs a driver, changes boot settings or starts the wired profile.
+
+Each pass times six four-second solves with the methods in forward and reverse order. **Full** copies all rows when a frame changes. **Bands** copies one span from the first changed row through the last. **Center** also splits widely separated regions and flushes the center first. Compare runs at similar observed core frequencies.
+
+Read the timestamped `previews/panel-*.json` on the computer. `fps` counts changed running readouts flushed within the solve. `stop_ms` ends at the first flush containing the red digits. `stop_complete_ms` includes the remaining regions of that captured frame. `tk_state_ms` is a software observation. The SPI counters include competing console traffic. None of these measures light output, contact bounce or touch calibration. Use a camera for physical response.
+
+### Opt in on a wired Pi 4
+
+A wired checkout with this code can run `python3 timer.py panel`. With the matching installed launcher, use `pimattimer wired panel`. Close the ordinary timer first. This is a **real** wired session with the usual solve data and LAN export. Use a dedicated 480×320 X11 display with working touch and a separate SPI framebuffer. Pillow must support X11 capture. The copier mirrors the entire display, so a shared desktop or X server drawing directly to that same framebuffer is unsuitable.
+
+Exit the timer to stop copying. The next regular `run-timer` uses the existing display path. No install, autostart or ordinary test enables the copier.
+
 ## Set up a Pi without a screen
 
 On Raspberry Pi OS Lite, set up a regular user and working SSH key authentication. Verify the host key. Follow the [headless setup instructions](../README.md#install). The installer keeps the full management checkout in `~/PiMatTimer`, including the historical reference and pinned solver. On a current, clean clone at that location, run `python3 manage.py install headless`. An unrelated checkout or local edits stop the upgrade.

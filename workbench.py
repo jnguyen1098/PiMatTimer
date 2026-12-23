@@ -210,3 +210,13 @@ def experiment(ssh, target, scenario=None, out=OUT):
             replace_bytes(log, "".join(row + "\n" for row in rows).encode())
             report["log"] = str(log)
     return finish({**report, **run}, action, start, out)
+
+
+def benchmark_panel(ssh, target, out=OUT):
+    """Only this explicit action writes to the development display."""
+    start = perf_counter()
+    data = candidate.archive()
+    report = identity(data)
+    run = attempt(candidate.remote, ssh, target, data, "panel")
+    name = "panel-" + report["timestamp"].replace(":", "").replace(".", "")
+    return finish({**report, **run}, name, start, out)

@@ -217,6 +217,19 @@ class InstalledTests(unittest.TestCase):
         self.enterContext(patch.object(installation.Desktop, "smoke", smoke))
         self.enterContext(patch("releases.git", return_value=""))
 
+    def test_only_explicit_wired_panel_adds_the_display_argument(self):
+        self.manage.activate("wired", REV, windows=False)
+        with patch.object(self.launch, "start", return_value=0) as run:
+            self.assertEqual(self.launch.dispatch(self.data, ["wired", "start"]), 0)
+            default = run.call_args.args[1]
+            self.assertEqual(len(default), 3)
+            self.assertEqual(self.launch.dispatch(self.data, ["wired", "panel"]), 0)
+            self.assertEqual(run.call_args.args[1], [*default, "panel"])
+            for mode in ("desktop", "headless"):
+                with self.assertRaisesRegex(ValueError, "wired"):
+                    self.launch.dispatch(self.data, [mode, "panel"])
+            self.assertEqual(run.call_count, 2)
+
     def test_wired_reinstall_preserves_launch_and_data_then_rolls_back_offline(self):
         from storage import Library
 
