@@ -219,6 +219,8 @@ class InstalledTests(unittest.TestCase):
 
     def test_only_explicit_wired_panel_adds_the_display_argument(self):
         self.manage.activate("wired", REV, windows=False)
+        app, _ = self.manage.store_for("wired").paths(REV)
+        (app / "framebuffer.py").touch()
         with patch.object(self.launch, "start", return_value=0) as run:
             self.assertEqual(self.launch.dispatch(self.data, ["wired", "start"]), 0)
             default = run.call_args.args[1]
@@ -229,6 +231,30 @@ class InstalledTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "wired"):
                     self.launch.dispatch(self.data, [mode, "panel"])
             self.assertEqual(run.call_count, 2)
+
+    def test_launcher_tracks_panel_support_across_offline_rollback(self):
+        """The bootstrap launcher is shared. Only the selected app can supply LCD support."""
+        newer = "b" * 40
+        self.manage.activate("wired", REV, windows=False)
+        self.manage.activate("wired", newer, windows=False)
+        store = self.manage.store_for("wired")
+        app, _ = store.paths(newer)
+        (app / "framebuffer.py").touch()
+        with patch.object(self.launch, "start", return_value=0) as run:
+            self.launch.dispatch(self.data, ["wired", "panel"])
+            self.assertEqual(run.call_args.args[1][-1], "panel")
+            self.manage.operate("wired", ["rollback"])
+            self.assertEqual(store.read(), (REV, newer))
+            run.reset_mock()
+            with self.assertRaisesRegex(ValueError, "pimattimer wired update"):
+                self.launch.dispatch(self.data, ["wired", "panel"])
+            run.assert_not_called()
+            self.assertEqual(self.launch.dispatch(self.data, ["wired", "start"]), 0)
+            old_app, old_python = store.paths(REV)
+            self.assertEqual(run.call_args.args[1], [old_python, "-B", old_app / "timer.py"])
+            self.manage.operate("wired", ["rollback"])
+            self.launch.dispatch(self.data, ["wired", "panel"])
+            self.assertEqual(run.call_args.args[1][-2:], [app / "timer.py", "panel"])
 
     def test_wired_reinstall_preserves_launch_and_data_then_rolls_back_offline(self):
         from storage import Library

@@ -3,7 +3,37 @@
 import os
 import time
 import unittest
+from contextlib import contextmanager
 from tempfile import TemporaryDirectory
+
+
+@contextmanager
+def release_tk_windows():
+    """A later collection can run on the save thread, where Tcl objects cannot be destroyed."""
+    import gc
+    import tkinter as tk
+    import weakref
+    from unittest.mock import patch
+
+    windows = []
+    init = tk.Tk.__init__
+
+    def track(window, *args, **kwargs):
+        init(window, *args, **kwargs)
+        windows.append(weakref.ref(window))
+
+    enabled = gc.isenabled()
+    try:
+        gc.disable()
+        with patch.object(tk.Tk, "__init__", track):
+            yield
+        retained = sum(ref() is not None for ref in windows)
+        if not windows or retained:
+            raise AssertionError(f"Retained {retained} of {len(windows)} Tk windows after close")
+    finally:
+        gc.collect()
+        if enabled:
+            gc.enable()
 
 
 @unittest.skipUnless(os.getenv("PIMAT_TEST_DISPLAY") == "1", "use an isolated Xvfb display")

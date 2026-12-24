@@ -28,12 +28,12 @@ def build(version, commit, source):
 
     # The release ZIP does not carry the full documentation and CAD tree.
     def repo_link(match):
-        kind = "tree" if match[1].endswith(b"/") else "blob"
+        kind = "tree" if match[1].partition(b"#")[0].endswith(b"/") else "blob"
         return f"](https://github.com/jnguyen1098/PiMatTimer/{kind}/{commit}/".encode() + match[1] + b")"
 
     for doc in ("README.md", "CHANGELOG.md"):
         files[doc] = re.sub(
-            rb"\]\((?!https?://|#)([\w./-]+)\)",
+            rb"\]\(([\w./-]+(?:#[\w-]+)?)\)",
             repo_link,
             files[doc],
         )

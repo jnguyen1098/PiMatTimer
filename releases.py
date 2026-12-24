@@ -144,6 +144,61 @@ class Releases:
         ):
             raise ValueError("Release source changed or incomplete. Leaving active.txt untouched.")
 
+    def _check_layout(self, commit):
+        app, python = self.paths(commit)
+        folder = app.parent
+        if (
+            folder.is_symlink()
+            or not folder.is_dir()
+            or {p.name for p in folder.iterdir()} != {"app", "venv"}
+            or any(p.is_symlink() for p in (app, app / ".git", folder / "venv"))
+            or not (app / ".git").is_dir()
+            or not (app / "timer.py").is_file()
+            or not python.is_file()
+        ):
+            raise ValueError("Unexpected release layout")
+        self.check_source(commit)
+
+    def inactive(self, *, archive=False):
+        """Review spare-board builds. Only an explicit archive moves an idle app and its venv."""
+        with exclusive(self.home):
+            root = self.home.resolve()
+            builds = self.home / "releases"
+            backup = self.home / "backups/releases"
+            if (
+                self.pointer.is_symlink()
+                or builds.resolve() != root / "releases"
+                or backup.resolve() != root / "backups/releases"
+            ):
+                raise ValueError("Keep linked release or backup paths in place.")
+            selected = self.read()
+            for commit in selected:
+                if not commit:
+                    raise ValueError("Require both an active release and an offline rollback.")
+                self._check_layout(commit)
+            report = {}
+            for path in sorted(builds.iterdir()):
+                name = path.name
+                if name in selected:
+                    continue
+                target = backup / name
+                try:
+                    self._check_layout(revision(name))
+                except (ValueError, OSError, subprocess.CalledProcessError):
+                    report[name] = "kept (unknown, incomplete or edited)"
+                    continue
+                if target.exists() or target.is_symlink():
+                    report[name] = "kept (archive already exists)"
+                elif archive:
+                    if self.read() != selected:
+                        raise ValueError("Release selection changed during cleanup.")
+                    backup.mkdir(parents=True, exist_ok=True)
+                    path.rename(target)
+                    report[name] = "archived"
+                else:
+                    report[name] = "eligible"
+            return report
+
     def verify(self, commit):
         self.check_source(commit)
         app, python = self.paths(commit)

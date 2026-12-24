@@ -2,6 +2,7 @@
 
 import mmap
 import os
+import signal
 import stat
 import struct
 import sys
@@ -251,25 +252,26 @@ def capture():
 class _Health:
     """Only Tk owns this callback. A self-referencing closure would retain the whole window."""
 
-    def __init__(self, root, worker):
+    def __init__(self, root, worker, stopping):
         self.root = root
         self.worker = worker
+        self.stopping = stopping
         self.pending = root.after(250, self.poll)
 
     def poll(self):
-        if self.worker.failed:
+        if self.worker.failed or (self.stopping is not None and self.stopping()):
             self.root.quit()
         else:
             self.pending = self.root.after(250, self.poll)
 
 
 @contextmanager
-def mirror_app(app, renderer, *, grab=capture):
+def mirror_app(app, renderer, *, grab=capture, stopping=None):
     """Run the same copier in wired mode and on the isolated development mat."""
     from tkinter import TclError
 
     with Mirror(renderer, grab) as worker:
-        monitor = _Health(app.root, worker)
+        monitor = _Health(app.root, worker, stopping)
         app.panel = worker
         try:
             yield worker
@@ -281,15 +283,30 @@ def mirror_app(app, renderer, *, grab=capture):
                 pass  # Closing the window already destroyed Tk.
 
 
+@contextmanager
+def _termination():
+    """Ask Tk to leave its loop. Never interrupt a save or an SPI flush in a signal handler."""
+    requested = False
+
+    def stop(signum, frame):
+        nonlocal requested
+        requested = True
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield lambda: requested
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def run_panel(factory):
     """Opt in before opening the timer's GPIO, session or network export."""
-    with panel_buffer() as (write, read):
+    with _termination() as stopping, panel_buffer() as (write, read):
         check_image(capture())
         app = factory(keyboard=False)
         try:
             app.root.update_idletasks()
-            with mirror_app(app, Renderer(write, read=read)):
+            with mirror_app(app, Renderer(write, read=read), stopping=stopping):
                 app.root.mainloop()
-        except BaseException:
+        finally:
             app.exit()
-            raise

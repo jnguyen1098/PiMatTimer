@@ -13,6 +13,7 @@ from PIL import Image
 from miniscreen import check_layout
 from preview import FILES, write_report
 from screen_live import create_app
+from test_display import release_tk_windows
 
 
 class ScreenChecks(unittest.TestCase):
@@ -324,6 +325,7 @@ class PhysicalLayoutTests(unittest.TestCase):
             mat.touch_button("Exit")
             self.assertTrue(mat.closed)
 
+    @release_tk_windows()
     def test_real_fullscreen_walkthrough(self):
         from miniscreen import walkthrough
 

@@ -1,0 +1,15 @@
+# Local Python environments and tool caches
+__pycache__/
+*.py[cod]
+/.venv/
+/venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+
+# Copies of private installation data in the checkout
+/backups/
+/last-error.log
+
+# previews/ and solves/ each keep their own tracked ignore rules.

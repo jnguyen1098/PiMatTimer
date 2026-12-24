@@ -227,12 +227,15 @@ def original_screens(root):
             app.view_timer()
             capture(f"cube{n}")
 
-    with patch.object(tk.Tk, "mainloop", exercise), patch.object(tk.Misc, "after"), \
+    # A recording mock for after() keeps bound Tk callbacks alive on its call list.
+    with patch.object(tk.Tk, "mainloop", exercise), patch.object(tk.Misc, "after", lambda *_: None), \
             patch("builtins.print"):
         try:
             app.__init__()
         finally:
             app.root.destroy()
+            # Clear the cell shared by the fake pad release and inspection callbacks.
+            app = None
     return frames
 
 

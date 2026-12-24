@@ -30,6 +30,8 @@ Each pass checks the actual RGB565 memory against the last intended bytes. A con
 
 `panel_lab.py` runs this same worker around the isolated mat, using the system monotonic clock and a temporary history. `verification.py` only dispatches that physical experiment explicitly. The regular tests use in-memory destinations and compare every reference image both before and after encoding.
 
+The regular timer loads neither the panel copier nor the measurement tools. The panel process handles SIGTERM by setting a flag. A Tk callback checks the flag and worker health every 250 ms. On exit, the worker joins before the memory map closes. Cleanup drains the save queue even if the display or a pad fails while closing. The copier attempts to restore the saved bytes before releasing the framebuffer lock. The kernel console can write again afterward.
+
 `panel record` adds a read from the same locked framebuffer after each flush. Each trial stores the complete sequence as little-endian RGB565. Each frame is XORed with its predecessor, starting from zero. The concatenated bytes are compressed with zlib and Base64 encoded after timing ends. `preview.py` embeds this stream, the relative read times, the offline template and the small browser player in one local HTML file. The browser never synthesizes an intermediate digit or requests the Pi's address.
 
 ## Keep storage separate

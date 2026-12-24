@@ -68,6 +68,8 @@ A wired checkout with this code can run `python3 timer.py panel`. With the match
 
 Exit the timer to stop copying. The next regular `run-timer` uses the existing display path. No install, autostart or ordinary test enables the copier.
 
+During a normal exit or a termination request to the panel process, Tk leaves the display loop, the copier finishes its current transfer, the timer closes the pads and drains saves, and the prior framebuffer is restored. An unresponsive driver, hard kill or power cut can prevent this. After rollback to v1.0.0, the new launcher explains that this version lacks panel support. Ordinary startup and offline rollback still work.
+
 ## Set up a Pi without a screen
 
 On Raspberry Pi OS Lite, set up a regular user and working SSH key authentication. Verify the host key. Follow the [headless setup instructions](../README.md#install). The installer keeps the full management checkout in `~/PiMatTimer`, including the historical reference and pinned solver. On a current, clean clone at that location, run `python3 manage.py install headless`. An unrelated checkout or local edits stop the upgrade.
@@ -84,6 +86,12 @@ The computer defaults to the local account name on `pimat4.local`. Supply a dest
 | `py manage.py pi rollback` | Retest the previous local release and swap it back in, without a fetch |
 
 Append the same optional SSH destination and address to these commands. Omit `pi` to run directly on the device. Each release has its own shallow Git checkout and Python environment. After verification the release manager selects the candidate and runs a disposable solve. If this smoke test fails it restores the previous selection. The low-level deploy command leaves the management checkout at its existing revision. Use `pimattimer headless update` on the Pi to fast-forward that checkout and test the new release together. The Pi checks out the fork's committed code, so publish local changes first.
+
+### Review older development builds
+
+Use `pimattimer headless releases` on the development Pi to inspect inactive builds. With the same selection, `pimattimer headless archive` moves eligible directories from `releases/` to `backups/releases/` inside the PiMatTimer data directory. This is a reversible move on the same filesystem. It saves no disk space. Leave the archived interpreter with its application. Its entry points use the original absolute path.
+
+Both commands take the existing writer lock and require a complete, unchanged active and rollback pair. They leave unknown entries, modified checkouts and existing archives alone. To return a parked build, close the development tools and move the original revision directory back to the vacant location under `releases/`. Never overwrite another build or edit `active.txt`. Ordinary updates and tests do not archive anything. Wired and desktop installs have no archive command.
 
 ## Keep an original 32-bit mat
 
@@ -121,7 +129,7 @@ On the headless Pi 4, preparing a 3×3 picture went from about one second to abo
 
 ## Prepare a download
 
-Run `py manage.py verify changes` and review the report. Add a matching release heading to [the changelog](../CHANGELOG.md) before committing. From the clean commit, run `py manage.py package v1.0.0` with the intended version. This writes a standalone Bash installer, a ZIP containing the Python installer and documentation, and a SHA-256 file into ignored `previews/`. Both installers pin the same Git commit and fetch dependencies online.
+Run `py manage.py verify changes` and review the report. Add a matching release heading to [the changelog](../CHANGELOG.md) before committing. From the clean commit, run `py manage.py package v1.1.0` with the intended version. This writes a standalone Bash installer, a ZIP containing the Python installer and documentation, and a SHA-256 file into ignored `previews/`. Both installers pin the same Git commit and fetch dependencies online.
 
 Check the hashes and the commit embedded in both installers. Exercise installation in a disposable home, including a rerun and a failed upgrade. Publish the verified downloads against that exact commit. Keep the release marked as a prerelease until a physical mat has passed launch, pad, display and export checks.
 

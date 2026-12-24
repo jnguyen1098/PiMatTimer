@@ -242,6 +242,13 @@ def provision(mode, source=None):
 
 def operate(mode, args):
     store = store_for(mode)
+    if mode == "headless" and args in (["releases"], ["archive"]):
+        report = store.inactive(archive=args == ["archive"])
+        for name, disposition in report.items():
+            print(name, disposition)
+        if not report:
+            print("No unselected builds.")
+        return 0
     if args == ["status"]:
         return status(mode)
     if args == ["doctor"]:

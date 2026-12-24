@@ -15,6 +15,8 @@ USAGE = """pimattimer [wired|desktop|headless] COMMAND
   status                show releases and data location
   update                test and select the latest main
   rollback              retest the previous release offline
+  releases              review unselected builds (headless only)
+  archive               move intact older builds to backups/releases (headless only)
   backup                write and verify a backup
   restore FILE          back up current data, then switch to a verified ZIP
   migrate FOLDER        import an old wired timer without changing the original
@@ -100,6 +102,12 @@ def dispatch(home, args):
             script = release / "app/timer.py"
             if not python.is_file() or not script.is_file():
                 raise ValueError("Missing interpreter or timer. Run pimattimer doctor.")
+            # The launcher survives rollback, including to versions without the LCD copier.
+            if commands == ["panel"] and not (release / "app/framebuffer.py").is_file():
+                raise ValueError(
+                    "This release has no panel output. Use pimattimer wired start for ordinary "
+                    "output or pimattimer wired update to install panel support."
+                )
             args = ["keyboard"] if mode == "desktop" else (["panel"] if commands == ["panel"] else [])
             return start(base, [python, "-B", script, *args])
         except (OSError, ValueError) as error:

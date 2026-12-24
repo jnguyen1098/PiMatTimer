@@ -1,11 +1,21 @@
 # Changelog
 
-## Unreleased
+## v1.1.0
+
+Pi 4 display and recovery prerelease. Ordinary launches keep the original timer screens and controls. The packaged wired installation still needs a full trial on an assembled mat.
+
+### Pi 4 and development
 
 - Add opt-in Pi 4 SPI output for a dedicated 480×320 X11 display. Send the changed rows, prioritize the digits and keep the original timer interface.
 - Try a disposable solve on the attached display, record two runs for offline review or measure transfer delays with the [panel tools](docs/development.md#time-a-live-pi-4-lcd).
 - Reuse unchanged scramble files for faster Wi-Fi tests. Verify the full source archive before launching it.
 
+### Installation and recovery
+
+- Keep ordinary startup available after rolling back to v1.0.0. The launcher checks for panel support before starting an older timer.
+- Let the wired panel session finish pending saves and restore the previous framebuffer when asked to terminate. Forced shutdown or a power cut can still interrupt cleanup.
+- Review and archive unused headless builds while keeping the active and rollback releases. Archive moves are explicit and keep the original files.
+- Open section links in the downloaded guides at the packaged revision.
 - Build and rehearse a separate 32-bit installer for an original Pi 3B+ with Raspbian 10. Keep the existing launcher, settings and solves, then open either timer with its own history.
 
 ## v1.0.0

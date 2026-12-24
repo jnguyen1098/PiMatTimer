@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from lab import assess, load_scenario, profile_for, validate
+from test_display import release_tk_windows
 
 
 class Controls(unittest.TestCase):
@@ -233,6 +234,7 @@ class LabTests(unittest.TestCase):
         self.assertEqual(len(writes), self.latency["profile"]["samples"])
         self.assertTrue(all(len(row) == 2 and min(row) > 0 for row in writes))
 
+    @release_tk_windows()
     def test_delayed_arm_is_visible_to_the_real_clock_probe(self):
         from time import sleep
 
@@ -247,7 +249,8 @@ class LabTests(unittest.TestCase):
                 if index == 1:
                     sleep(0.25)
 
-            with patch.object(mat, "pad", side_effect=delayed):
+            # A MagicMock can retain the bound pad method until another thread runs GC.
+            with patch.object(mat, "pad", delayed):
                 measured = edge_to_pixels(mat, "armed", (0, 128, 0), True, 1)
         self.assertGreaterEqual(measured, 245)
         profile = profile_for("Raspberry Pi 4 Model B")

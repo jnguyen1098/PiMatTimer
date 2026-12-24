@@ -42,6 +42,12 @@ The suite runs on demand. No GitHub push workflow is enabled by this change. A f
 
 [GitHub's billing rules](https://docs.github.com/en/billing/concepts/product-billing/github-actions) exempt standard GitHub-hosted compute for public repositories from included compute usage. Larger runners are billable even for public repositories. Recheck these terms if the repository becomes private or the runner changes.
 
+### Checking the display tests themselves
+
+In a disposable Linux checkout, put a single contrasting pixel at the top left of the candidate window and run `python manage.py ci`. The walkthrough must fail on the idle frame with the difference bounded by (0, 0, 1, 1). Other widgets can cover that point in some states. Run the unchanged candidate separately and require 23 exact comparisons. Leave the historical source and original artwork unchanged throughout.
+
+The delayed-pad test and the walkthrough also check that closed Tk windows can be released immediately. A mock that records a bound callback can keep a window alive until a worker thread triggers garbage collection. Tcl may then abort the interpreter before the test runner writes its report. The tests check weak references before allowing a final collection on the Tk thread. A process exit without a test inventory is a failed run.
+
 ## Reading results
 
 The command prints JSON and returns a nonzero status on failure. Read the report for that run before using any images left by an earlier command.

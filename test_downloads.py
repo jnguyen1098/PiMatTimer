@@ -52,6 +52,23 @@ class DownloadTests(unittest.TestCase):
             self.assertNotIn(b"\r", archive.read("install.sh"))
             compile(setup, "install.py", "exec")
 
+    def test_extracted_guides_keep_section_links_without_a_local_docs_folder(self):
+        import downloads
+
+        self.source["README.md"] = (
+            b"[LCD](docs/development.md#opt-in-on-a-wired-pi-4) "
+            b"[Layout](hardware/cad/#drawing-registration) [Install](#install)"
+        )
+        self.source["CHANGELOG.md"] += b"[Trial](docs/development.md#time-a-live-pi-4-lcd)"
+        payload = downloads.build(VERSION, PIN, self.source)[f"PiMatTimer-{VERSION}-setup.zip"]
+        with ZipFile(io.BytesIO(payload)) as archive:
+            readme = archive.read("README.md").decode()
+            changes = archive.read("CHANGELOG.md").decode()
+        self.assertIn(f"/blob/{PIN}/docs/development.md#opt-in-on-a-wired-pi-4)", readme)
+        self.assertIn(f"/tree/{PIN}/hardware/cad/#drawing-registration)", readme)
+        self.assertIn("[Install](#install)", readme)
+        self.assertIn(f"/blob/{PIN}/docs/development.md#time-a-live-pi-4-lcd)", changes)
+
     def test_invalid_tag_pin_or_incomplete_artifact_is_rejected(self):
         import downloads
 

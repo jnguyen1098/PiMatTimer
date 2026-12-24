@@ -3,6 +3,7 @@
 import socket
 import sys
 import tkinter as tk
+from contextlib import ExitStack
 from subprocess import call
 from time import monotonic_ns
 
@@ -30,6 +31,7 @@ def open_session(keyboard, *, live=True):
 
 class Stopwatch:
     panel = None
+    _closed = False
 
     def __init__(self, keyboard=False, session=None):
         self.keyboard = keyboard
@@ -494,15 +496,21 @@ class Stopwatch:
         self.root.after(1000, call, ["xset", "s", "0"])
 
     def exit(self):
+        # Panel teardown can follow an explicit Exit or a window-manager close.
+        if self._closed:
+            return
+        self._closed = True
         # A deferred bound method would retain this window until cyclic GC.
         self._pending_menu = None
-        self.root.after_cancel(self._tick)
-        if getattr(self, "_retry", None):
-            self.root.after_cancel(self._retry)
-        self.root.destroy()
-        for pad in self.events.pads:
-            pad.close()
-        self.session.close()
+        # A lost X connection or a failing pad must not skip the final save.
+        with ExitStack() as cleanup:
+            cleanup.callback(self.session.close)
+            for pad in reversed(self.events.pads):
+                cleanup.callback(pad.close)
+            cleanup.callback(self.root.destroy)
+            self.root.after_cancel(self._tick)
+            if getattr(self, "_retry", None):
+                self.root.after_cancel(self._retry)
 
     def shutdown(self):
         if not self.keyboard:

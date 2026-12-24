@@ -237,6 +237,82 @@ class WorkerTests(unittest.TestCase):
 
 
 class AttachmentTests(unittest.TestCase):
+    def test_termination_exits_via_tk_and_restores_the_previous_display(self):
+        import signal
+        from contextlib import contextmanager
+        from unittest.mock import patch
+
+        from framebuffer import LENGTH, mapped_output, run_panel
+
+        app = Mock(panel=None)
+        original = bytes([37]) * LENGTH
+        memory = bytearray(original)
+        written = Event()
+        previous = object()
+
+        @contextmanager
+        def buffer():
+            with mapped_output(memory, written.set) as write:
+                yield write, lambda: bytes(memory)
+
+        def loop():
+            self.assertTrue(written.wait(5))
+            self.assertNotEqual(memory, original)
+            # Use the installed callback, never signal the test runner.
+            self.assertTrue(install.called)
+            handler = install.call_args.args[1]
+            handler(signal.SIGTERM, None)
+            app.root.quit.assert_not_called()
+            app.root.after.call_args.args[1]()
+            app.root.quit.assert_called_once_with()
+
+        app.root.mainloop.side_effect = loop
+        with (
+            patch("framebuffer.panel_buffer", buffer),
+            patch("signal.signal", return_value=previous) as install,
+            patch.dict("os.environ", {"DISPLAY": ":99"}),
+            patch("PIL.ImageGrab.grab", side_effect=lambda **kwargs: frame()),
+        ):
+            run_panel(lambda **kwargs: app)
+        self.assertEqual(install.call_count, 2)
+        install.assert_called_with(signal.SIGTERM, previous)
+        app.exit.assert_called_once_with()
+        self.assertIsNone(app.panel)
+        self.assertEqual(memory, original)
+
+    def test_close_can_race_panel_failure_without_closing_the_session_twice(self):
+        from timer import Stopwatch
+
+        app = Stopwatch.__new__(Stopwatch)
+        app.root = Mock()
+        app._tick = "after#1"
+        app.events = Mock(pads=[Mock(), Mock()])
+        app.session = Mock()
+        app.exit()
+        app.exit()
+        app.root.destroy.assert_called_once_with()
+        app.session.close.assert_called_once_with()
+        for pad in app.events.pads:
+            pad.close.assert_called_once_with()
+
+    def test_session_drains_even_if_the_display_is_already_gone(self):
+        from tkinter import TclError
+
+        from timer import Stopwatch
+
+        app = Stopwatch.__new__(Stopwatch)
+        app.root = Mock()
+        app.root.destroy.side_effect = TclError("display gone")
+        app._tick = "after#1"
+        app.events = Mock(pads=[Mock(), Mock()])
+        app.session = Mock()
+        with self.assertRaisesRegex(TclError, "display gone"):
+            app.exit()
+        app.exit()
+        app.session.close.assert_called_once_with()
+        for pad in app.events.pads:
+            pad.close.assert_called_once_with()
+
     def test_reject_wrong_x_display_before_opening_the_wired_session(self):
         from contextlib import nullcontext
         from unittest.mock import patch

@@ -1,5 +1,6 @@
 """Release selection, mutual exclusion and SSH command tests. No remote calls."""
 
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -143,6 +144,110 @@ class ConnectTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 ssh_command(*args)
+
+
+class RetentionTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.home = self.root / "PiMatTimer"
+        self.store = Releases(self.home, self.root / "checkout")
+        self.live = self.home / "releases"
+        self.archive = self.home / "backups/releases"
+        for commit in (A, B, C):
+            app, python = self.store.paths(commit)
+            (app / ".git").mkdir(parents=True)
+            (app / "timer.py").write_bytes(commit.encode())
+            python.parent.mkdir(parents=True)
+            python.touch()
+        self.pointer = f"{B}\n{A}\n".encode()
+        self.store.pointer.write_bytes(self.pointer)
+        self.check = self.enterContext(patch.object(self.store, "check_source"))
+
+    def test_review_then_archive_only_an_intact_unselected_build(self):
+        temp = self.live / "tmptrial/solves"
+        temp.mkdir(parents=True)
+        data = temp / "solves3x3x3.txt"
+        data.write_bytes(bytes(65))
+        report = self.store.inactive()
+        self.assertEqual(report[C], "eligible")
+        self.assertNotIn(A, report)
+        self.assertNotIn(B, report)
+        self.assertNotEqual(report["tmptrial"], "eligible")
+        self.assertFalse(self.archive.exists())
+        with exclusive(self.home), self.assertRaisesRegex(RuntimeError, "in use"):
+            self.store.inactive(archive=True)
+        moved = self.store.inactive(archive=True)
+        self.assertEqual(moved[C], "archived")
+        self.assertNotIn(C, self.store.inactive(archive=True))
+        self.assertEqual(self.store.pointer.read_bytes(), self.pointer)
+        for sha in (A, B):
+            self.assertTrue(self.store.paths(sha)[1].exists())
+        self.assertFalse((self.live / C).exists())
+        self.assertEqual((self.archive / C / "app/timer.py").read_bytes(), C.encode())
+        self.assertEqual(data.read_bytes(), bytes(65))
+        self.check.assert_any_call(C)
+
+    def test_preserve_edits_partial_builds_and_preexisting_archives(self):
+        extra = self.live / C / "notes"
+        extra.touch()
+        self.assertNotEqual(self.store.inactive(archive=True)[C], "archived")
+        self.assertTrue(extra.exists())
+        extra.unlink()
+
+        def reject_changed(sha):
+            if sha == C:
+                raise ValueError("edited checkout")
+
+        self.check.side_effect = reject_changed
+        self.assertNotEqual(self.store.inactive(archive=True)[C], "archived")
+        self.check.side_effect = None
+        (self.archive / C).mkdir(parents=True)
+        self.assertNotEqual(self.store.inactive(archive=True)[C], "archived")
+        self.assertFalse(list((self.archive / C).iterdir()))
+        self.assertTrue(self.store.paths(C)[1].exists())
+
+    def test_missing_selection_or_broken_rollback_never_moves_anything(self):
+        self.store.pointer.unlink()
+        with self.assertRaises(ValueError):
+            self.store.inactive(archive=True)
+        self.store.pointer.write_bytes(self.pointer)
+        self.store.paths(A)[1].unlink()
+        with self.assertRaises(ValueError):
+            self.store.inactive(archive=True)
+        self.assertTrue(self.store.paths(C)[1].exists())
+        self.assertFalse(self.archive.exists())
+
+    def test_refuse_links_outside_the_release_and_backup_roots(self):
+        other = self.root / "other"
+        other.mkdir()
+        if os.name == "nt":
+            # An unprivileged Windows account cannot always create a junction or symlink.
+            resolve = Path.resolve
+
+            def linked(path, *args, **kwargs):
+                if path == self.archive:
+                    return other / "releases"
+                return resolve(path, *args, **kwargs)
+
+            self.enterContext(patch.object(Path, "resolve", linked))
+        else:
+            (self.home / "backups").symlink_to(other, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self.store.inactive(archive=True)
+        self.assertEqual(list(other.iterdir()), [])
+        self.assertTrue(self.store.paths(C)[1].exists())
+
+    def test_retention_is_a_headless_only_explicit_command(self):
+        import installation
+
+        with patch.object(installation, "store_for", return_value=self.store), patch("builtins.print"):
+            self.assertEqual(installation.operate("headless", ["releases"]), 0)
+            for mode in ("wired", "desktop"):
+                with self.assertRaises(ValueError):
+                    installation.operate(mode, ["archive"])
+            self.assertTrue(self.store.paths(C)[1].exists())
+            self.assertEqual(installation.operate("headless", ["archive"]), 0)
+            self.assertTrue((self.archive / C).is_dir())
 
 
 class ReleaseCoverage(unittest.TestCase):
