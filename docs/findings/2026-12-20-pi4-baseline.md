@@ -1,5 +1,7 @@
 # Pi 4 software baseline on 20 December 2026
 
+**24 December update.** With [normal clock scaling on v1.1.0](#release-check-on-24-december-2026), prioritizing the digits cut median time to the first red transfer from 203 to 67 ms. The comparison measures driver completion. The original interface and normal startup are unchanged.
+
 **Attached Pi 4 display, 23 December.** On the same Pi 4 and 24 MHz SPI connection, sending only changed rows and prioritizing the digits raised the median from 7.60 to 32.95 distinct running readings/s. The driver finished sending the first red digits in 55.2 ms instead of 204.9 ms. See the [final paired check](#final-paired-check), [one-boot clock comparison](#one-boot-at-a-steady-peripheral-clock) and [reversible demo](../development.md#time-a-live-pi-4-lcd). Normal startup continues to use the original display path.
 
 The clearest change was the time to prepare the next 3×3 diagram. The original process wrote the entire GIF after each individual move. The fork draws once in memory. That can explain a late diagram. This test cannot explain slow LCD scans or touch response.
@@ -339,3 +341,22 @@ Transfer cost explains much of the lag on this board. The median time to observe
 The final walkthrough again matched all 23 historical Tk frames. Each of the 23 settled display-memory reads matched the whole corresponding RGB565 image and its hash. The check included minute rollover, inspection, menu navigation, averages and every puzzle size. It did not mask the cursor. The timing checks use simulated pad edges. Real pads, touch and panel choice remain separate physical checks.
 
 **How to try it.** With this driver already active on the spare board and the pad leads disconnected, run `py manage.py panel live` from the development checkout. Use F and J in the [local preview](http://127.0.0.1:18766/). **End preview** stops the mirror and restores the prior framebuffer. Use `py manage.py panel record` for an offline side-by-side replay. The [developer guide](../development.md#time-a-live-pi-4-lcd) distinguishes these tests from real wired use. No display driver, boot option or launch mode is installed by these commands. Keep normal clock scaling for now.
+
+### Release check on 24 December 2026
+
+The spare Pi 4B ran [v1.1.0](https://github.com/jnguyen1098/PiMatTimer/releases/tag/v1.1.0) (`0aa13d9`) on both boots. The first held the peripheral clock at 500 MHz for one boot. The second restored normal scaling with the original boot configuration and the same temporary PiScreen overlay. Both used `fb_ili9486` at 480×320, RGB565, rotation 90 and a 24 MHz SPI limit. Each boot had six trials per method, reversing the order on alternate passes. Each trial ran the Tk timer for about four seconds with simulated pads and a disposable history.
+
+| Peripheral clock | Redraw method | Readings/s | First green | First red | Complete stop |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Normal scaling | Full frame | 7.25 | 128 ms | 203 ms | 212 ms |
+| Normal scaling | One changed band | 30.84 | 125 ms | 195 ms | 203 ms |
+| Normal scaling | Changed rows, digits first | 26.48 | 33 ms | 67 ms | 150 ms |
+| Fixed at 500 MHz | Full frame | 7.50 | 127 ms | 165 ms | 166 ms |
+| Fixed at 500 MHz | One changed band | 32.58 | 122 ms | 152 ms | 152 ms |
+| Fixed at 500 MHz | Changed rows, digits first | 31.86 | 32 ms | 61 ms | 132 ms |
+
+The table gives medians over solves. Readings count distinct running times sent to the driver. Delays run from the second mock pad press through the corresponding flush. The digits-first path beat full redraws on all four measures in every pair. A single changed band also sped up counting but still sent a large region when the colors changed. On normal scaling, the median time to observe the stopped Tk state was 17.2 ms for full redraws and 16.0 ms for digits first. The typical running transfer shrank from 307,222 to 54,742 bytes.
+
+The normal-clock median hides two groups. The three digits-first trials sampled near 500 MHz while counting delivered 33.7–34.2 readings/s. The other three sampled near 267–300 MHz and delivered 19.0–19.2. The samples show an association. Separate boots and a small sample cannot isolate the clock's effect on latency or battery life. Temperatures ranged from 60.9 to 66.2 °C across the two boots. Power flags stayed clear.
+
+All 36 results matched the rounded input intervals, Tk labels and reopened histories. After the normal boot all 23 historical screens matched in Tk and in settled RGB565 framebuffer reads, including eight frames where the renderer issued a correction. No pixels were masked. A termination signal and a separate injected error after a real transfer each preserved the solve and restored all 307,200 original bytes at the final flush. Later idle reads could differ by eight pixels at row 71, consistent with the blinking console cursor observed before the tests. Physical touch alignment and visible response still need hands-on checks.
