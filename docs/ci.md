@@ -48,6 +48,8 @@ In a disposable Linux checkout, put a single contrasting pixel at the top left o
 
 The delayed-pad test and the walkthrough also check that closed Tk windows can be released immediately. A mock that records a bound callback can keep a window alive until a worker thread triggers garbage collection. Tcl may then abort the interpreter before the test runner writes its report. The tests check weak references before allowing a final collection on the Tk thread. A process exit without a test inventory is a failed run.
 
+Include a fresh Python 3.11 process on Debian 12 when testing an installer. The first import of the mock GPIO driver can retain the caller's frame until garbage collection. A second test in the same process misses this case. The release check runs the delayed-pad test before any other mock mat. When investigating a failure, also run the preview, mirror and walkthrough tests individually with a fresh interpreter for each.
+
 ## Reading results
 
 The command prints JSON and returns a nonzero status on failure. Read the report for that run before using any images left by an earlier command.

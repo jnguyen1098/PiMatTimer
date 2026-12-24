@@ -216,6 +216,7 @@ def virtual_mat(clock=None, *, solves=None, resources=None):
         network.socket.side_effect = OSError
         session = Practice(solves or folder, resources or BASE / "resources", live=False)
         app = timer.Stopwatch(keyboard=False, session=session)
+        mat = None
         try:
             if clock:
                 app.events.clock = clock
@@ -229,6 +230,9 @@ def virtual_mat(clock=None, *, solves=None, resources=None):
             except timer.tk.TclError:
                 session.close()
             factory.close()
+            # On Debian 12 the first mock GPIO import can keep this generator
+            # frame alive. Release its Tk references on the display thread.
+            del app, mat
 
 
 def walkthrough():
